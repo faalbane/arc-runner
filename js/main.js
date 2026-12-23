@@ -171,10 +171,11 @@ function flash(v, tint) { const f = post.final.uniforms; f.flash.value = v; f.ti
 const buzz = (p) => { if (!reduced) try { navigator.vibrate?.(p); } catch { /* not allowed */ } };
 
 // ---- camera ----------------------------------------------------------------------------------------------
+const pace = (v) => Math.min(1, Math.max(0, (v - 60) / 200));      // how fast it should feel, 0..1
 const cam = { x: 0, y: 0, vx: 0, roll: 0, fov: 66, snap: true, p: new THREE.Vector3(), t: new THREE.Vector3() };
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 function placeCamera(dt) {
-  const s = sim.ship, z = -(s.s - U.uBase.value), q = Math.min(1, (s.cruise - 60) / 140);
+  const s = sim.ship, z = -(s.s - U.uBase.value), q = pace(s.cruise);
   const portrait = Math.max(0, 1 - camera.aspect / 1.2);
   if (cam.snap) { cam.x = s.x; cam.y = s.y; cam.roll = 0; cam.fov = 66; cam.snap = false; }
   if (state === 'title') return titleCamera(dt, s, z);
@@ -209,6 +210,7 @@ function titleCamera(dt, s, z) {
 function threadCamera(camS, inset = 0.25) {
   const p = camera.position;
   for (const { g } of world.gates) {
+    if (Math.abs(g.x - p.x) > 40) continue;                                // another lane's gate
     if (g.kind !== 'slit' && inset > 0.3) continue;                        // the title looks in from the side: only walls matter there
     const crack = g.from < g.s - 1; let k = 1 - smooth01((Math.max(g.from - camS, camS - g.s) - 3) / 24); if (k <= 0) continue;
     const c = Math.cos(g.rot), n = Math.sin(g.rot);
@@ -240,7 +242,7 @@ function frame(dt) {
   if (cinema.active && !cinema.update(dt, camera)) sceneOver();
   const seen = cinema.active ? cinema.actor : sim;                // what is drawn: the run, or the scene
   for (const m of marksLeft) if (state === 'play' && !m.done && sim.alive && sim.ship.s >= m.s + 1) { m.done = true; ui.toast('record', m.arc ? 'You passed them' : 'New best'); audio.handle({ type: 'record' }); }
-  const s = seen.ship, q = Math.min(1, (s.speed - 60) / 140);
+  const s = seen.ship, q = pace(s.speed);
 
   U.uTime.value += gdt; U.uShipS.value = s.s; U.uSpeed.value = q;
   U.uBend.value.set(2.6e-5 * Math.sin(s.s / 1500) + 1.4e-5 * Math.sin(s.s / 610 + 1), 2.2e-5 + 2.2e-5 * Math.sin(s.s / 1900 + 0.6));
