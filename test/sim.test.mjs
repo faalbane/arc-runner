@@ -17,7 +17,7 @@ function arena({ prims = [], gates = [], cells = [], s = 1000, ...o } = {}) {
   const full = (p) => ({ hs: 1, hx: 1, hy: 1, rot: 0, kind: 'box', look: 'panel', shape: 'box', tint: 0, motion: null, gate: false, grazed: false, ...p });
   sim.course.extend = () => {}; sim.course.prune = () => {};
   sim.course.patterns.length = 0;
-  const holes = gates.map((g, id) => ({ id, lane: 0, from: g.s, kind: 'slit', halfLen: 6, halfGap: 1, rot: 0, x: 0, y: 0, ...g }));
+  const holes = gates.map((g, id) => ({ id, lane: 0, from: g.s, kind: 'slit', worth: 1, halfLen: 6, halfGap: 1, rot: 0, x: 0, y: 0, ...g }));
   for (const lane of new Set([0, ...holes.map((g) => g.lane)])) {
     sim.course.patterns.push({ id: lane, lane, type: 'test', s0: 0, s1: 1e9, sector: 0, prims: lane ? [] : prims.map(full), cells: lane ? [] : cells, gates: holes.filter((g) => g.lane === lane) });
   }
@@ -331,13 +331,22 @@ test('boost: taps, the trickle, and a press on an empty tank', () => {
   fly(hit, 2, input({ boost: true })); assert.equal(hit.boosting, false);
 });
 
-test('a threaded gap is worth fuel', () => {
-  const sim = arena({ gates: [{ s: 1050 }] }); sim.fuel = 0;
-  fly(sim, 1); near(sim.fuel, BOOST.thread + BOOST.regen, 2e-3);
+test('a threaded gap is worth fuel, a needle twice as much, a window nothing', () => {
+  for (const worth of [0, 1, 2]) {
+    const sim = arena({ gates: [{ s: 1050, worth, kind: worth ? 'slit' : 'window', halfGap: worth ? 1 : 3 }] }); sim.fuel = 0;
+    const ev = fly(sim, 1);
+    near(sim.fuel, worth * BOOST.thread + BOOST.regen, 2e-3); near(sim.arc, worth * ARC.perfect, 1e-9);
+    assert.deepEqual(types(ev).filter((e) => e === 'pass' || e === 'thread'), [worth ? 'thread' : 'pass']);
+    assert.deepEqual([sim.stats.windows, sim.stats.threads, sim.stats.needles], [+(worth === 0), +(worth > 0), +(worth === 2)]);
+    assert.equal(sim.through.s, 1050, 'the camera knows which way the ship took');
+  }
+  // On edge through a window is as good as level.
+  const sim = arena({ gates: [{ s: 1050, worth: 0, kind: 'window', halfGap: 3 }] });
+  assert.ok(types(fly(sim, 1, input({ flip: true }))).includes('pass'));
 });
 
 test('the fire gains on a cruising ship, loses to a boosting one, and says when it is near', () => {
-  const sim = arena({ s: 3000 }), start = sim.lead;
+  const sim = arena({ s: 1000 }), start = sim.lead;
   assert.ok(start <= BLAST.most && start > BLAST.near && sim.danger === 0);
   fly(sim, 5); const slow = start - sim.lead;
   near(slow, 5 * BLAST.close[0], 5);
@@ -345,7 +354,7 @@ test('the fire gains on a cruising ship, loses to a boosting one, and says when 
   let ev = fly(sim, 2); assert.deepEqual(ev.filter((e) => e.type === 'danger').map((e) => e.on), [true]);
   assert.ok(sim.danger > 0 && sim.danger < 0.1);
   sim.lead = 100; fly(sim, 3, input({ boost: true }));
-  near(sim.lead - 100, 3 * (BOOST.gain * speedAt(3900) - BLAST.close[0]), 20, 'ground won with one tank');
+  near(sim.lead - 100, 3 * (BOOST.gain * speedAt(1900) - BLAST.close[0]), 20, 'ground won with one tank');
   sim.lead = 1.12 * BLAST.near; sim.fuel = 1; fly(sim, 0.05);
   ev = fly(sim, 1, input({ boost: true }));
   assert.deepEqual(ev.filter((e) => e.type === 'danger').map((e) => e.on), [false]);
@@ -353,6 +362,20 @@ test('the fire gains on a cruising ship, loses to a boosting one, and says when 
   assert.ok(sim.lead <= BLAST.most, 'a lead over the most is not banked');
   // It comes on faster the longer the run.
   const late = arena({ s: 80000 }), far = late.lead; fly(late, 2); assert.ok(far - late.lead > 2 * 0.95 * BLAST.close[1]);
+});
+
+test('the fire flares up before a gateway, comes near but not all the way, and one good boost shakes it off', () => {
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const sim = arena({ s: 2600 }); sim.course.seed = seed;
+    let least = Infinity, at = 0;
+    const ev = fly(sim, 14, input({}), 1 / 60, (m) => { least = Math.min(least, m.lead); if (m.flaring && !at) at = m.ship.s; });
+    assert.equal(types(ev).filter((e) => e === 'flare').length, 1);
+    assert.ok(at > 2600 && at < SECTOR_LEN - 200, `at ${at}`);
+    assert.ok(least > 230 && least < 400, `as near as ${least}`);
+    const lead = sim.lead; fly(sim, 3, input({ boost: true })); assert.ok(sim.lead > Math.min(BLAST.near, lead + 180), `${lead} to ${sim.lead}`);
+  }
+  // The same chase for the same seed.
+  const a = arena({ s: 11000 }), b = arena({ s: 11000 }); fly(a, 5); fly(b, 5); assert.equal(a.lead, b.lead);
 });
 
 test('caught: the run ends in fire, shield or not', () => {

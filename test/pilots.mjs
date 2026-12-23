@@ -11,11 +11,13 @@ import { Rng } from '../js/rng.js';
 
 // delay: seconds to notice. think: seconds between decisions. wander: metres the aim drifts. slip: share of turns
 // pressed wrong. miss: share of things not noticed until they are half a second away. care: metres of air they like
-// to have. nerve: how quickly they dare to boost. boost: 'never', 'clear' (when the way ahead is open), 'fear' (only when it burns).
+// to have. taste: metres they go out of their way for a slot that pays rather than a window (less than 0: the easy way, please).
+// nerve: how quickly they dare to boost. boost: 'never', 'clear' (when the way ahead is open), 'fear' (only when it burns).
 export const PILOTS = {
-  careless: { delay: 0.30, think: 0.34, wander: 0.85, jitter: 0.11, slip: 0.07, miss: 0.035, plan: 1.5, care: 0.7, nerve: 0.3, boost: 'fear' },
-  normal:   { delay: 0.25, think: 0.24, wander: 0.55, jitter: 0.08, slip: 0.03, miss: 0.015, plan: 1.8, care: 1.0, nerve: 0.25, boost: 'clear' },
-  good:     { delay: 0.21, think: 0.17, wander: 0.32, jitter: 0.05, slip: 0.008, miss: 0.006, plan: 2.1, care: 1.2, nerve: 0.5, boost: 'clear' },
+  careless: { delay: 0.30, think: 0.34, wander: 0.85, jitter: 0.11, slip: 0.07, miss: 0.035, plan: 1.5, care: 0.7, taste: -8, nerve: 0.3, boost: 'fear' },
+  normal:   { delay: 0.25, think: 0.24, wander: 0.55, jitter: 0.08, slip: 0.03, miss: 0.015, plan: 1.8, care: 1.0, taste: -2, nerve: 0.25, boost: 'clear' },
+  good:     { delay: 0.21, think: 0.17, wander: 0.32, jitter: 0.05, slip: 0.008, miss: 0.006, plan: 2.1, care: 1.2, taste: 4, nerve: 0.5, boost: 'clear' },
+  expert:   { delay: 0.18, think: 0.13, wander: 0.2, jitter: 0.035, slip: 0.003, miss: 0.002, plan: 2.3, care: 1.3, taste: 5, nerve: 0.6, boost: 'clear' },
 };
 
 const Q = Math.PI / 4, DT = 0.13, H = 1.5, NX = 35, NY = 19, NR = 4, PAD = 4;      // cells of 1.5 m; rolls 0, 45, 90, 135 degrees
@@ -79,11 +81,11 @@ export class Pilot {
     };
     for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) {
       const x = x0 + i * H, y = Y0 + j * H, out = Math.abs(x) > BOUNDS.x;
-      let off = row.length ? 14 : 0, spot = null;                   // line up early, and aim for the middle
+      let off = row.length ? 18 : 0, spot = null;                   // line up early, and aim for the middle
       for (const g of row) {
         const c = Math.cos(g.rot), n = Math.sin(g.rot), dx = x - g.x, dy = y - g.y, along = dx * c + dy * n, side = dy * c - dx * n;
-        off = Math.min(off, Math.hypot(side, Math.max(0, Math.abs(along) - Math.max(0, g.halfLen - 3.5))));
-        if (Math.abs(side) <= 1.1 && Math.abs(along) < g.halfLen - 1.3) spot = { r: eighth(g.rot), x: x + side * n, y: y - side * c };
+        off = Math.min(off, Math.max(0, (g.worth ? 0 : this.taste) + Math.hypot(g.worth ? side : Math.max(0, Math.abs(side) - g.halfGap / 3), Math.max(0, Math.abs(along) - Math.max(0, g.halfLen - 3.5)))));
+        if (g.worth && Math.abs(side) <= 1.1 && Math.abs(along) < g.halfLen - 1.3) spot = { r: eighth(g.rot), x: x + side * n, y: y - side * c };
       }
       const free = prims.length ? gap(x, y, 0, 0, 0, RADIUS + 1.5) : 9;
       if (free < RADIUS + 0.1) tight[cell(0, i, j)] = 1;
@@ -135,8 +137,8 @@ export class Pilot {
       c = buf.back[m][c];
     }
     // Is this a moment to push the button?
-    const { sim } = this, some = this.open ? 0.03 : 0.35, fear = this.boost === 'fear';
-    this.open = this.boost === 'always' ? true : this.boost === 'never' ? false : (easy || fear && this.open) && sim.fuel > some && (!fear || sim.danger > 0) && (this.open || this.rng.chance(this.nerve));
+    const { sim } = this, some = this.open ? 0.03 : 0.35, burns = sim.danger > 0.1, fear = this.boost === 'fear' || burns;
+    this.open = this.boost === 'always' ? true : this.boost === 'never' ? false : (easy || fear && this.open) && sim.fuel > some && (this.boost !== 'fear' || sim.danger > 0) && (this.open || this.rng.chance(burns ? 0.6 : this.nerve));
   }
 
   // The two ends of the piece of route that the ship is on `sec` seconds from now.
