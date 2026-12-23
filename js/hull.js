@@ -1,9 +1,11 @@
 // Instanced hull geometry. Everything built of metal or stone is one of a few shapes drawn from one
 // instance layout, so a hall with thousands of parts costs a handful of draw calls.
 import * as THREE from '../vendor/three.module.min.js';
-import { arcMaterial, GLSL_COMMON } from './glsl.js';
+import { arcMaterial, U } from './glsl.js';
+import { WALL_X } from './config.js';
 
-const STRIDE = 20;
+const STRIDE = 20;                       // floats a part takes: five texels, or five attributes
+const TEXELS = STRIDE / 4, PER_ROW = 128;
 
 // Box with chamfered edges. Vertices are stored as corner signs plus an inset, so bevels keep their width
 // whatever the box size.
@@ -80,7 +82,7 @@ function arch(seg) {                    // rectangular ring; sign.x runs 0..1 al
   return g;
 }
 
-// Open lattice girder along x: four chords and a zigzag of flat bars on every side. The bevel is the bar width.
+// Open lattice girder along x: four chords and a zigzag of flat bars on every side, seen from both. The bevel is the bar width.
 function truss(bays = 6) {
   const g = { sign: [], bev: [], nor: [], edge: [], idx: [] };
   const quad = (vs) => {                // the normal follows from the winding, on a girder of ordinary proportions
@@ -88,18 +90,18 @@ function truss(bays = 6) {
     for (const [s, b] of vs) { g.sign.push(...s); g.bev.push(...b); g.nor.push(n.x, n.y, n.z); g.edge.push(0); }
     g.idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
   };
-  const both = (vs) => { quad(vs); quad([...vs].reverse()); };        // a flat bar has no back
-  for (const y of [-1, 1]) for (const z of [-1, 1]) for (const c of [[0, -y * 2, 0], [0, 0, -z * 2]]) both([[[-1, y, z], [0, 0, 0]], [[1, y, z], [0, 0, 0]], [[1, y, z], c], [[-1, y, z], c]]);
+  for (const y of [-1, 1]) for (const z of [-1, 1]) for (const c of [[0, -y * 2, 0], [0, 0, -z * 2]]) quad([[[-1, y, z], [0, 0, 0]], [[1, y, z], [0, 0, 0]], [[1, y, z], c], [[-1, y, z], c]]);
   for (const f of [-1, 1]) for (let i = 0; i < bays; i++) {
     const a = (i / bays) * 2 - 1, b = ((i + 1) / bays) * 2 - 1, up = i % 2 ? 1 : -1;
-    for (const at of [(x, v) => [x, v, f], (x, v) => [x, f, v]]) both([[at(a, -up), [-0.8, 0, 0]], [at(a, -up), [0.8, 0, 0]], [at(b, up), [0.8, 0, 0]], [at(b, up), [-0.8, 0, 0]]]);
+    for (const at of [(x, v) => [x, v, f], (x, v) => [x, f, v]]) quad([[at(a, -up), [-0.8, 0, 0]], [at(a, -up), [0.8, 0, 0]], [at(b, up), [0.8, 0, 0]], [at(b, up), [-0.8, 0, 0]]]);
   }
   return g;
 }
 
 const VERT = /* glsl */`
-  in vec3 position, aBev, normal; in float aEdge;
-  in vec4 iA, iB, iQ, iC, iD;
+  in vec3 position, aBev, normal; in float aEdge; in highp uint iN;     // iN: which part of the table this is
+  uniform highp sampler2D uParts;
+  #define PART(i) texelFetch(uParts, ivec2(int(iN % ${PER_ROW}u)*${TEXELS} + i, int(iN/${PER_ROW}u)), 0)
   out vec3 vW, vP, vN, vT, vB; out vec2 vUv; out float vEdge;
   flat out vec4 vC; flat out vec3 vD; flat out float vFar;       // vD: layer, edge glow, seed
   #ifdef SHAPE_ROCK
@@ -107,6 +109,7 @@ const VERT = /* glsl */`
   #endif
   vec3 rot(vec4 q, vec3 v){ return v + 2.*cross(q.xyz, cross(q.xyz, v) + q.w*v); }
   void main(){
+    vec4 iA = PART(0), iB = PART(1), iQ = PART(2), iC = PART(3), iD = PART(4); iA.z += uBase;
     vec3 h = iB.xyz, p, n = normal, t, b; vec2 uv;
     if (iA.w < -.5) {                         // small lights shrink away before they reach the camera
       float q = smoothstep(2., 8., cameraPosition.z - iA.z);
@@ -146,10 +149,11 @@ const VERT = /* glsl */`
     vUv = uv/iB.w + vec2(fract(iD.z*7.13), fract(iD.z*3.71));
     #ifdef SHAPE_BOX
       if (abs(iA.w + 3.) < .5) vUv = position.xy;      // a flame is cut out of its card
+      if (iA.w < -4.5) vUv = h.x > h.y ? position.xy : position.yx;      // the frame of an opening: along it, across it
     #endif
     vN = rot(iQ, n); vT = rot(iQ, t); vB = rot(iQ, b);
     vW = rot(iQ, p) + iA.xyz; vEdge = aEdge*iD.y;
-    vC = iC; vD = vec3(iA.w, iD.y, fract(iD.z)); vFar = iD.z >= 1. ? 1500. : uFar;      // seeds from 1 up: the course, built less far ahead than the hall may be
+    vC = iC; vD = vec3(iA.w, iD.y, fract(iD.z)); vFar = iD.z >= 1. ? min(uFar, 1500.) : uFar;      // seeds from 1 up: the course, built less far ahead than the hall may be
     vP = arcBend(vW);
     gl_Position = projectionMatrix*viewMatrix*vec4(vP, 1.);
   }`;
@@ -174,9 +178,18 @@ const FRAG = /* glsl */`
   void main(){
     vec3 v = cameraPosition - vP; float dist = length(v); vec3 V = v/dist;
     float fog = max(arcFogAmt(vP), smoothstep(.80, .97, dist/vFar));           // nothing pops into view at the end of what is built
-    if (vD.x < -.5) {                       // a light source: -1 steady, -2 an alarm lamp, -3 burning, -4 molten metal
+    if (vD.x < -.5) {                       // a light source: -1 steady, -2 an alarm lamp, -3 burning, -4 molten metal, -5 to -7 the frame of a way through
       vec3 g = vC.rgb*vC.a;
-      if (vD.x < -3.5) {                    // a crust that drifts and cracks over the glow. Rivers creep, falls pour
+      if (vD.x < -4.5) {
+        float v = abs(vUv.y);
+        if (vD.x < -6.5) g *= pow(1. - v, 1.6)*(.88 + .12*sin(uTime*1.6 + vD.z*40.));      // a window: a soft tube, breathing
+        else if (vD.x < -5.5) {               // a needle: something runs along it that will not keep still
+          float a = vW.x + vW.y, n = vnoise(vec2(a*.55 - uTime*7., uTime*3. + vD.z*9.))*.6 + vnoise(vec2(a*1.7 + uTime*11., 3.))*.4;
+          g = mix(g, vec3(1.,.86,.62)*vC.a, smoothstep(.45, .8, n)*.8)*(.45 + 2.2*n*n);
+        }
+        g *= 1. - .6*smoothstep(50., 230., abs(vW.x - uShip.x));      // what is out of the way anyhow keeps quiet
+      }
+      else if (vD.x < -3.5) {                    // a crust that drifts and cracks over the glow. Rivers creep, falls pour
         vec2 p = (abs(vN.y) > .5 ? vec2(vW.x, uBase - vW.z + uTime*5.) : vec2(vW.z, vW.y + uTime*26.))/vec2(1., abs(vN.y) > .5 ? 1.7 : 3.)*.16;
         p += 1.6*vec2(vnoise(p*.6 + uTime*.11), vnoise(p*.6 + 9. - uTime*.09));
         float n = vnoise(p)*.55 + vnoise(p*2.3 + 5.)*.28 + vnoise(p*5.1 + 11.)*.17, h = smoothstep(.36, .72, n) + .8*smoothstep(.10, .0, abs(n - .43));
@@ -204,8 +217,11 @@ const FRAG = /* glsl */`
     #endif
     float near = smoothstep(130., 20., dist);
     #ifndef SHAPE_ROCK
-    vec2 nxy = (n0.xy*2.-1.) + (n1.xy*2.-1.)*.55*near;
-    vec3 N = normalize(normalize(vN) + normalize(vT)*nxy.x*1.15 + normalize(vB)*nxy.y*1.15);
+    vec2 nxy = (n0.xy*2.-1.) + (n1.xy*2.-1.)*.55*near; vec3 N = normalize(vN);
+    #ifdef SHAPE_TRUSS
+      if (!gl_FrontFacing) N = -N;        // a flat bar has two faces and one set of vertices
+    #endif
+    N = normalize(N + normalize(vT)*nxy.x*1.15 + normalize(vB)*nxy.y*1.15);
     #endif
     float big = vnoise(vUv*1.7 + vD.z*31.) *.6 + vnoise(vUv*.31 + vD.z*13.)*.4;
     vec3 alb = uHull*c0.r*vC.rgb*mix(.62, 1.28, big);
@@ -220,59 +236,129 @@ const FRAG = /* glsl */`
     outColor = vec4(mix(col, arcHaze(-V), fog), 1.);
   }`;
 
-const BLOCK = 64;                        // instances per dirty block
+const WHITE = [1, 1, 1];
+// One row: { x, y, z, hx, hy, hz, q:[x,y,z,w] | rot, layer, uv, tint:[r,g,b], glow, bevel, edge, seed, len }
+function write(d, p, o) {
+  const t = o.tint || WHITE, q = o.q;
+  d[p] = o.x; d[p + 1] = o.y; d[p + 2] = o.z; d[p + 3] = o.layer ?? 0;
+  d[p + 4] = o.hx; d[p + 5] = o.hy; d[p + 6] = o.hz; d[p + 7] = o.uv ?? 32;
+  if (q) { d[p + 8] = q[0]; d[p + 9] = q[1]; d[p + 10] = q[2]; d[p + 11] = q[3]; }
+  else { const r = (o.rot || 0) / 2; d[p + 8] = 0; d[p + 9] = 0; d[p + 10] = Math.sin(r); d[p + 11] = Math.cos(r); }
+  d[p + 12] = t[0]; d[p + 13] = t[1]; d[p + 14] = t[2]; d[p + 15] = o.glow ?? 1;
+  d[p + 16] = o.bevel ?? 0.12; d[p + 17] = o.edge ?? 0; d[p + 18] = o.seed ?? 0; d[p + 19] = o.len ?? 0;
+}
+function shapeOf(src) {
+  const g = new THREE.InstancedBufferGeometry(), add = (name, arr, n) => g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(arr), n));
+  add('position', src.sign, 3); add('aBev', src.bev, 3); add('normal', src.nor, 3); add('aEdge', src.edge, 1); g.setIndex(src.idx); g.instanceCount = 0;
+  return g;
+}
 
+// A few parts of one shape that stay together: the sets of the scenes are made of these. Whoever makes a pool gives its mesh a material.
 export class Pool {
-  constructor(shape, max, high = true) {
-    const src = shape === 'box' ? chamferBox() : shape === 'plain' ? plainBox() : shape === 'cyl' ? cylinder(high ? 20 : 10) : shape === 'rod' ? cylinder(8, false)
-      : shape === 'rock' ? rock(high ? 4 : 2) : shape === 'truss' ? truss() : arch(high ? 40 : 20);
-    const g = (this.geometry = new THREE.InstancedBufferGeometry());
-    const add = (name, arr, n) => g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(arr), n));
-    add('position', src.sign, 3); add('aBev', src.bev, 3); add('normal', src.nor, 3); add('aEdge', src.edge, 1); g.setIndex(src.idx);
-    this.data = new Float32Array(max * STRIDE);
-    // Changes pile up, block by block, until the GPU has them. A pool is mostly still: only what moved is sent.
-    this.dirty = new Uint8Array(Math.ceil(max / BLOCK)); this.any = false;
+  constructor(shape, max) {
+    const g = (this.geometry = shapeOf({ box: chamferBox, plain: plainBox, cyl: () => cylinder(20), arch: () => arch(40) }[shape]()));
+    this.data = new Float32Array(max * STRIDE); this.max = max; this.top = 0;
     const ib = (this.buffer = new THREE.InstancedInterleavedBuffer(this.data, STRIDE)); ib.setUsage(THREE.DynamicDrawUsage);
-    ib.onUpload(() => { this.dirty.fill(0); this.any = false; });
     ['iA', 'iB', 'iQ', 'iC', 'iD'].forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(ib, 4, i * 4)));
-    const defines = { cyl: { SHAPE_CYL: 1 }, rod: { SHAPE_CYL: 1 }, rock: { SHAPE_ROCK: 1 }, arch: { SHAPE_ARCH: 1 }, truss: { SHAPE_TRUSS: 1 } }[shape] || { SHAPE_BOX: 1 };
-    this.mesh = new THREE.Mesh(g, arcMaterial({ vertex: VERT, fragment: FRAG, defines, side: shape === 'arch' || shape === 'rod' ? THREE.DoubleSide : THREE.FrontSide }));
-    this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false;
-    this.max = max; this.free = []; this.top = 0; this.dropped = 0; g.instanceCount = 0;
+    this.mesh = new THREE.Mesh(g); this.mesh.frustumCulled = false; this.mesh.matrixAutoUpdate = false;
   }
-  // o: { x, y, z, hx, hy, hz, q:[x,y,z,w] | rot, layer, uv, tint:[r,g,b], glow, bevel, edge, seed, len }
-  add(o) {
-    const i = this.free.length ? this.free.pop() : this.top < this.max ? this.top++ : -1;
+  add(o) { if (this.top === this.max) return -1; const i = this.top++; write(this.data, i * STRIDE, o); this.geometry.instanceCount = this.top; this.stale = true; return i; }
+  move(i, x, y, z) { const p = i * STRIDE, d = this.data; d[p] = x; d[p + 1] = y; d[p + 2] = z; this.stale = true; }
+  turn(i, qx, qy, qz, qw) { const p = i * STRIDE + 8, d = this.data; d[p] = qx; d[p + 1] = qy; d[p + 2] = qz; d[p + 3] = qw; this.stale = true; }
+  flush() { if (this.stale) { this.buffer.needsUpdate = true; this.stale = false; } }
+}
+
+// The world itself: tens of thousands of parts, each a row in one table on the GPU, placed by its distance along the
+// course, so that nothing has to be sent again when the origin moves. What is drawn is a list of row numbers for every
+// shape, written anew each frame from where the camera stands: only what it can see, no finer than its size on screen
+// asks for, the nearest first, so that what they hide costs next to nothing.
+const LISTS = {                          // most triangles first; the second set is for phones
+  box: [chamferBox, chamferBox], plain: [plainBox, plainBox],
+  cyl0: [() => cylinder(20), () => cylinder(12)], cyl1: [() => cylinder(10), () => cylinder(8)], cyl2: [() => cylinder(6), () => cylinder(5)],
+  rod0: [() => cylinder(8, false), () => cylinder(6, false)], rod1: [() => cylinder(4, false), () => cylinder(4, false)],
+  rock0: [() => rock(4), () => rock(2)], rock1: [() => rock(2), () => rock(1)], rock2: [() => rock(1), () => rock(0)],
+  arch0: [() => arch(40), () => arch(24)], arch1: [() => arch(16), () => arch(12)], arch2: [() => arch(8), () => arch(6)],
+  truss: [truss, () => truss(4)],
+};
+// A shape's lists from near to far. fine and fair: metres at which each gives way to the next, for a screen where one metre at `k` metres is one pixel.
+const FORMS = {
+  box: { lists: ['box', 'plain', 'plain'], fine: (o, k) => k * Math.min(o.bevel ?? 0.12, 0.45 * Math.min(o.hx, o.hy, o.hz)) },
+  plain: { lists: ['plain', 'plain', 'plain'] },
+  cyl: { lists: ['cyl0', 'cyl1', 'cyl2'], fine: (o, k) => k * Math.max(o.hx, o.hz) / 14, fair: (o, k) => k * Math.max(o.hx, o.hz) / 4 },
+  rod: { lists: ['rod0', 'rod1', 'rod1'], fine: (o, k) => k * o.hx / 1.6 },
+  rock: { lists: ['rock0', 'rock1', 'rock2'], fine: (o, k) => k * o.hx / 40, fair: (o, k) => k * o.hx / 14 },
+  arch: { lists: ['arch0', 'arch1', 'arch2'], fine: (o, k) => k * o.hx * o.len * o.len / 1600, fair: (o, k) => k * o.hx * o.len * o.len / 400 },
+  truss: { lists: ['truss', 'truss', 'truss'] },
+};
+const NAMES = Object.keys(LISTS), CODE = Object.fromEntries(Object.keys(FORMS).map((f, i) => [f, i * 3]));
+const TURN = Object.values(FORMS).flatMap((f) => f.lists.map((n) => NAMES.indexOf(n)));      // form and level -> list
+
+export class Parts {
+  constructor(max, high = true) {
+    this.max = max = Math.ceil(max / PER_ROW) * PER_ROW; this.k = high ? 700 : 380;
+    this.data = new Float32Array(max * STRIDE);
+    const t = (this.table = new THREE.DataTexture(this.data, PER_ROW * TEXELS, max / PER_ROW, THREE.RGBAFormat, THREE.FloatType)); t.needsUpdate = true;
+    this.dirty = new Uint8Array(max / PER_ROW); this.any = false;      // rows of the table that changed since they were last sent
+    this.form = new Uint8Array(max); this.size = new Float32Array(max);                       // code of the shape, radius of the ball around it
+    this.fine = new Float32Array(max); this.fair = new Float32Array(max); this.gone = new Float32Array(max);      // squares of the distances at which it gets simpler, and too small to see
+    const defines = { cyl: { SHAPE_CYL: 1 }, rod: { SHAPE_CYL: 1 }, rock: { SHAPE_ROCK: 1 }, arch: { SHAPE_ARCH: 1 }, truss: { SHAPE_TRUSS: 1 } }, mats = {};
+    this.lists = NAMES.map((name) => {
+      const kind = name.replace(/\d/, ''), g = shapeOf(LISTS[name][high ? 0 : 1]()), at = new THREE.InstancedBufferAttribute(new Uint32Array(kind === 'plain' ? max : max >> 1), 1); at.setUsage(THREE.StreamDrawUsage); g.setAttribute('iN', at);
+      mats[kind] ??= arcMaterial({ vertex: VERT, fragment: FRAG, uniforms: { uParts: { value: t } }, defines: defines[kind] || { SHAPE_BOX: 1 }, side: /arch|rod|truss/.test(kind) ? THREE.DoubleSide : THREE.FrontSide });
+      const mesh = new THREE.Mesh(g, mats[kind]); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.name = name;
+      return { mesh, ids: at.array, at, n: 0 };
+    });
+    this.clear();
+  }
+  clear() { this.free = []; this.top = 0; this.spare = []; this.last = this.max; this.dropped = 0; this.count = 0; }
+  // What moves lives at the other end of the table: only a few rows of it have to be sent each frame.
+  add(form, o, moves = false) {
+    const list = moves ? this.spare : this.free, i = list.length ? list.pop() : this.top < this.last ? (moves ? --this.last : this.top++) : -1;
     if (i < 0) { this.dropped++; return -1; }
-    const d = this.data, p = i * STRIDE, t = o.tint || WHITE, q = o.q;
-    d[p] = o.x; d[p + 1] = o.y; d[p + 2] = o.z; d[p + 3] = o.layer ?? 0;
-    d[p + 4] = o.hx; d[p + 5] = o.hy; d[p + 6] = o.hz; d[p + 7] = o.uv ?? 32;
-    if (q) { d[p + 8] = q[0]; d[p + 9] = q[1]; d[p + 10] = q[2]; d[p + 11] = q[3]; }
-    else { const r = (o.rot || 0) / 2; d[p + 8] = 0; d[p + 9] = 0; d[p + 10] = Math.sin(r); d[p + 11] = Math.cos(r); }
-    d[p + 12] = t[0]; d[p + 13] = t[1]; d[p + 14] = t[2]; d[p + 15] = o.glow ?? 1;
-    d[p + 16] = o.bevel ?? 0.12; d[p + 17] = o.edge ?? 0; d[p + 18] = o.seed ?? 0; d[p + 19] = o.len ?? 0;
-    this.touch(i); this.geometry.instanceCount = this.top;
+    const { k } = this, f = FORMS[form], { hx, hy, hz } = o, light = o.layer < 0, r = form === 'arch' ? hx + hy : Math.hypot(hx, hy, hz);
+    const thin = form === 'arch' ? Math.max(hy, hz) : form === 'truss' ? o.bevel * 2 : hx + hy + hz - Math.max(hx, hy, hz) - Math.min(hx, hy, hz);      // of its three sizes the middle one
+    write(this.data, i * STRIDE, o); this.touch(i);
+    this.form[i] = CODE[form]; this.size[i] = r;
+    this.fine[i] = f.fine ? (f.fine(o, k) + r) ** 2 : 0; this.fair[i] = f.fair ? (f.fair(o, k) + r) ** 2 : 0; this.gone[i] = (thin * k / (light ? 0.03 : 0.3) + r) ** 2;
+    this.count++;
     return i;
   }
-  touch(i) { this.dirty[(i / BLOCK) | 0] = 1; this.any = true; }
+  remove(i) { if (i < 0) return; this.count--; (i >= this.last ? this.spare : this.free).push(i); }
+  touch(i) { this.dirty[(i / PER_ROW) | 0] = 1; this.any = true; }
   move(i, x, y, z) { const p = i * STRIDE, d = this.data; d[p] = x; d[p + 1] = y; d[p + 2] = z; this.touch(i); }
   turn(i, qx, qy, qz, qw) { const p = i * STRIDE + 8, d = this.data; d[p] = qx; d[p + 1] = qy; d[p + 2] = qz; d[p + 3] = qw; this.touch(i); }
   color(i, r, g, b, gain) { const p = i * STRIDE + 12, d = this.data; d[p] = r; d[p + 1] = g; d[p + 2] = b; d[p + 3] = gain; this.touch(i); }
-  remove(i) { if (i < 0) return; this.data.fill(0, i * STRIDE, i * STRIDE + STRIDE); this.touch(i); this.free.push(i); }
-  clear() { this.data.fill(0); this.free.length = 0; this.top = 0; this.dirty.fill(1); this.any = true; this.geometry.instanceCount = 0; }
-  shift(dz) { for (let i = 0; i < this.top; i++) this.data[i * STRIDE + 2] += dz; this.dirty.fill(1, 0, Math.ceil(this.top / BLOCK)); this.any = true; }
-  flush() {
-    if (!this.any) return;
-    const { dirty, buffer } = this, n = dirty.length; buffer.clearUpdateRanges();
-    for (let i = 0; i < n; i++) {
-      if (!dirty[i]) continue;
-      let j = i + 1; while (j < n && (dirty[j] || dirty[j + 1] || dirty[j + 2])) j++;       // one call for a few clean blocks more beats two calls
-      const a = i * BLOCK, b = Math.min(this.max, j * BLOCK); buffer.addUpdateRange(a * STRIDE, (b - a) * STRIDE); i = j;
+
+  // Writes the lists. groups: [{ ids, s0, s1, x0, x1 }], near to far.
+  draw(camera, groups) {
+    const { data: D, form: F, size: R, fine, fair, gone, lists } = this;
+    if (this.any) {
+      for (let i = 0; i < this.dirty.length; i++) if (this.dirty[i]) this.table.addUpdateRange(i * PER_ROW * STRIDE, PER_ROW * STRIDE);
+      this.table.needsUpdate = true; this.dirty.fill(0); this.any = false;
     }
-    buffer.needsUpdate = true;
+    // The camera's axes and its field of view. Everything is bent with the vessel first, as in arcBend().
+    const e = camera.matrixWorld.elements, P = camera.projectionMatrix.elements, tx = 1 / P[0], ty = 1 / P[5], wx = Math.hypot(1, tx), wy = Math.hypot(1, ty);
+    const cx = e[12], cy = e[13], cz = e[14] - U.uBase.value, bend = U.uBend.value, bx = bend.x, by = bend.y, far = U.uFar.value * 0.975;
+    const rx = e[0], ry = e[1], rz = e[2], ux = e[4], uy = e[5], uz = e[6], kx = e[8], ky = e[9], kz = e[10];
+    for (const l of lists) l.n = 0;
+    for (const g of groups) {
+      { // the whole group at once
+        const f = cz + (g.s0 + g.s1) / 2, q = f > 0 ? f * f : 0, x = (g.x0 + g.x1) / 2 - cx + bx * q, y = by * q - cy, z = -f, r = Math.hypot((g.s1 - g.s0) / 2 + 40, (g.x1 - g.x0) / 2 + 40, 240);
+        const d = -(x * kx + y * ky + z * kz); if (d < -r || Math.abs(x * rx + y * ry + z * rz) > Math.max(0, d) * tx + r * wx || Math.hypot(x, z) - r > far) continue;
+      }
+      const ids = g.ids;
+      for (let j = 0; j < ids.length; j++) {
+        const i = ids[j], p = i * STRIDE, r = R[i], z = D[p + 2] - cz, q = z < 0 ? z * z : 0, x = D[p] - cx + bx * q, y = D[p + 1] - cy + by * q;
+        const d = -(x * kx + y * ky + z * kz); if (d < -r) continue;
+        const a = d > 0 ? d : 0; if (Math.abs(x * rx + y * ry + z * rz) > a * tx + r * wx || Math.abs(x * ux + y * uy + z * uz) > a * ty + r * wy) continue;
+        const dd = x * x + y * y + z * z; if (dd > gone[i] || dd > (far + r) * (far + r)) continue;
+        const l = lists[TURN[F[i] + (dd < fine[i] ? 0 : dd < fair[i] ? 1 : 2)]]; if (l.n < l.ids.length) l.ids[l.n++] = i;
+      }
+    }
+    for (const l of lists) { l.mesh.geometry.instanceCount = l.n; if (l.n) { l.at.clearUpdateRanges(); l.at.addUpdateRange(0, l.n); l.at.needsUpdate = true; } }
   }
 }
-const WHITE = [1, 1, 1];
+
 
 // Soft beams of light: a strip that turns about its own axis to face the camera. A negative gain makes it the
 // beam of an alarm beacon, sweeping round.
@@ -358,7 +444,7 @@ export class Bursts {
         void main(){
           float t = uTime - iB.x; vec3 h = hash33(vec3(iB.y*77.1, 9.7, iB.y*23.)), g = hash33(h*61. + 2.), k = normalize(g - .5);
           vec3 s = iA.w*mix(vec3(.02, .01, .03), vec3(.12, .04, .16), h), c = iA.xyz + normalize(h - .5)*iA.w*mix(.5, 2., g.x)*(1. - exp(-t*1.1)) - vec3(0., 7.*t*t, 0.);
-          float q = abs(c.x) < 188. ? smoothstep(20., 28., abs(c.y)) : 1.;      // burnt out before it could reach the flight volume
+          float q = abs(c.x) < ${WALL_X + 4}. ? smoothstep(20., 28., abs(c.y)) : 1.;      // burnt out before it could reach the flight volume
           if (t < 0. || t > iB.w) q = 0.;
           float a = t*mix(-5., 5., g.y); vW = c + turn(position*s, k, a)*q; vN = turn(normal, k, a); vP = arcBend(vW); vC = vec2(t, h.z);
           gl_Position = projectionMatrix*viewMatrix*vec4(vP, 1.);
