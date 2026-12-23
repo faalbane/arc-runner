@@ -32,7 +32,7 @@ npm test
 ```
 
 To host it, push to GitHub and set Settings → Pages → Deploy from a branch → `main`, `/ (root)`.
-If the address changes, update `LINKS.site` in `js/config.js` and the `og:` tags in `index.html`.
+If the address changes, update `LINKS.site` in `js/config.js`, the `og:image` and `twitter:image` tags in `index.html`, and the Play link above.
 
 ## Where things are
 

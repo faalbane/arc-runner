@@ -39,6 +39,7 @@ export class World {
     this.high = high;
     this.sky = makeSky();
     this.object.add(this.sky, ...Object.values(this.pools).map((p) => p.mesh), this.shafts.mesh);
+    const spare = makeSign('', '', ARC); spare.visible = false; this.object.add(spare);   // keeps the sign shader compiled between runs
     this.pose = { x: 0, y: 0, rot: 0 };
     this.reset(0, 1);
   }
@@ -46,7 +47,7 @@ export class World {
   reset(s, seed) {
     for (const p of Object.values(this.pools)) p.clear();
     this.shafts.clear();
-    this.seed = seed >>> 0; this.base = Math.floor(s / REBASE) * REBASE; U.uBase.value = this.base;
+    this.seed = seed >>> 0; this.from = s; this.base = Math.floor(s / REBASE) * REBASE; U.uBase.value = this.base;
     this.patterns = new Map(); this.lastPattern = -1; this.chunks = new Map(); this.cells = new Map(); this.gates = []; this.gone = [];
     this.flash = 0;
   }
@@ -170,7 +171,7 @@ export class World {
     // palette
     const n = Math.floor(S / SECTOR_LEN), into = S - n * SECTOR_LEN, a = sectorInfo(n).index;
     if (into > SECTOR_LEN - 130) setPalette(a, sectorInfo(n + 1).index, 0.5 * smooth((into - SECTOR_LEN + 130) / 130));
-    else if (into < 130 && n > 0) setPalette(sectorInfo(n - 1).index, a, 0.5 + 0.5 * smooth(into / 130));
+    else if (into < 130 && this.from < n * SECTOR_LEN) setPalette(sectorInfo(n - 1).index, a, 0.5 + 0.5 * smooth(into / 130));
     else setPalette(a, a, 0);
     for (const p of Object.values(this.pools)) p.flush();
     this.shafts.flush();
@@ -367,17 +368,17 @@ const SCENES = {
 
   // The drive: nested rings of light closing on the core.
   heart(w, own, r, s0, k) {
-    const L = LAMPS[k], A = ACCENTS[k], hot = [1, 0.2, 0.42];
+    const L = LAMPS[k], hot = [1, 0.2, 0.42];               // teal is kept for what kills
     rails(w, own, r, s0, k, { gain: 8, layer: LAYER.mono });
     for (let i = 0; i < 8; i++) {
       const s = s0 + 16 + i * 32, R = 70 + 26 * Math.abs(((i * 0.25 + 0.5) % 1) * 2 - 1), a = r.range(0, 6.28);
-      w.put(own, 'arch', { x: 0, y: 0, z: w.z(s), hx: R + 8, hy: 7, hz: 4, layer: LAYER.mono, uv: 40, tint: T(r, 0.7, 0.9), bevel: 0, len: Math.PI * 2, glow: 3, seed: r.next() });
-      w.put(own, 'arch', { x: 0, y: 0, z: w.z(s), hx: R - 0.4, hy: 0.4, hz: 0.7, layer: -1, tint: i % 2 ? L : hot, glow: i % 2 ? 5 : 7, bevel: a, len: r.range(1.2, 5.2) });
+      w.put(own, 'arch', { x: 0, y: 0, z: w.z(s), hx: R + 8, hy: 7, hz: 4, layer: LAYER.mono, uv: 40, tint: T(r, 0.7, 0.9), bevel: 0, len: Math.PI * 2, glow: 0, seed: r.next() });
+      w.put(own, 'arch', { x: 0, y: 0, z: w.z(s), hx: R - 0.4, hy: 0.4, hz: 0.7, layer: -1, tint: i % 2 ? L : hot, glow: i % 2 ? 2.2 : 4.5, bevel: a, len: r.range(1.2, 5.2) });
     }
     for (let i = 0; i < 12; i++) {
       const a = (i + 0.5) / 12 * Math.PI * 2, c = Math.cos(a), q = Math.sin(a);
-      w.put(own, 'box', { x: c * 134, y: q * 134, z: w.z(s0 + 128), hx: 24, hy: 27, hz: 127, rot: a, layer: i % 3 === 0 ? LAYER.greeble : i % 3 === 1 ? LAYER.mono : LAYER.pipes, uv: 72, tint: T(r, 0.6, 1), glow: 4, seed: r.next(), bevel: 2 });
-      w.light(own, c * 108, q * 108, s0 + 128, 0.4, 0.8, 128, i % 2 ? hot : A, 2.6, a);
+      w.put(own, 'box', { x: c * 134, y: q * 134, z: w.z(s0 + 128), hx: 24, hy: 27, hz: 127, rot: a, layer: i % 3 === 0 ? LAYER.greeble : i % 3 === 1 ? LAYER.windows : LAYER.pipes, uv: 72, tint: T(r, 0.6, 1), glow: 4, seed: r.next(), bevel: 2 });
+      w.light(own, c * 108, q * 108, s0 + 128, 0.4, 0.8, 128, i % 2 ? hot : L, 1.8, a);
     }
     for (let i = 0; i < 3; i++) { const a = r.range(0, 6.28), s = s0 + r.range(0, 256); w.shaft(own, Math.cos(a) * 100, Math.sin(a) * 100, s, -Math.cos(a) * 190, -Math.sin(a) * 190, 0, 2.5, 2.5, r.chance(0.5) ? hot : L, 0.5); }
   },

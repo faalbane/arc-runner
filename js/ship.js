@@ -541,7 +541,7 @@ const HULL_FRAG = /* glsl */`
       if (band < cut) discard;
       c = mix(c, c*vec3(.55,.85,1.25) + vec3(.02,.06,.12), uPhase);
       c += vec3(.5,1.5,3.6)*smoothstep(cut + .07, cut, band)*uPhase;
-      c += vec3(.25,.7,1.6)*pow(1. - max(dot(N,V), 0.), 3.)*uPhase;
+      c += vec3(.25,.7,1.6)*pow(max(1. - max(dot(N,V), 0.), 0.), 3.)*uPhase;
     }
     outColor = vec4(min(c, vec3(12.)), 1.);
   }`;
@@ -585,8 +585,8 @@ const PLUME_FRAG = /* glsl */`
     float k = abs(dot(normalize(vN), V)), thick = pow(k, 1.6);
     float L = mix(.9, 2.9, uThrust), z = vT*L;
     float flick = .78 + .30*n1(z*3. - uT*46. + vS*9.) + .14*n1(uT*31. + vS*4.);
-    float cells = 1. + .55*pow(.5 + .5*cos(z*9.5), 6.)*smoothstep(1., .1, vT);     // standing shock cells
-    float fall = pow(1. - vT, 1.7);
+    float cells = 1. + .55*pow(max(.5 + .5*cos(z*9.5), 0.), 6.)*smoothstep(1., .1, vT);     // standing shock cells
+    float fall = pow(max(1. - vT, 0.), 1.7);
     vec3 fringe = vec3(.05,.20,.85), core = vec3(1.5,2.1,3.0);
     vec3 c = mix(fringe, core, smoothstep(.55, 1., k)*fall)*thick*fall*flick*cells;
     outColor = vec4(c*uGlow*mix(.55, 1.25, uThrust), 0.);
@@ -714,7 +714,7 @@ const SHIELD_VERT = /* glsl */`
 const SHIELD_FRAG = /* glsl */`
   in vec3 vN, vW, vO; uniform float uT, uFilm;
   void main(){
-    float f = 1. - abs(dot(normalize(vN), normalize(cameraPosition - vW)));
+    float f = max(1. - abs(dot(normalize(vN), normalize(cameraPosition - vW))), 0.);
     float rim = pow(f, 11.), film = f*f;
     float wave = .5 + .5*sin(vO.z*9. + uT*5. + 1.8*sin(vO.x*4. - uT*2.));
     vec3 thin = .5 + .5*cos(6.2832*(f*1.6 + vO.z*.25 + vec3(0.,.33,.62)));   // soap-film colour shift

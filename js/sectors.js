@@ -40,7 +40,7 @@ export const SECTORS = [
     id: 'heart', name: 'The Heart', line: 'Do not touch the light',
     fogA: '#ff5f9e', fogAGain: 2.4, fogB: '#561452', fogBGain: 1.4, fogC: '#0c0416', fogCGain: 1.2, fogD: 0.0015, core: 20,
     keyDir: [0.2, 0.7, -0.5], key: '#ff9ac4', keyGain: 1.2, ambT: '#46205c', ambB: '#1a0a28',
-    lamp: '#6ff2e6', lampGain: 5.0, accent: '#7dfff0', hull: '#5d5768', space: 0,
+    lamp: '#b48cff', lampGain: 3.0, accent: '#7dfff0', hull: '#5d5768', space: 0,
     mood: { root: 38, scale: 'minor', bpm: 132, bright: 0.75 },
   },
 ];

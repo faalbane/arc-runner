@@ -223,7 +223,7 @@ export class Shafts {
         in vec2 vQ; in vec3 vP; flat in vec4 vC;
         void main(){
           float x = 1. - vQ.x*vQ.x, d = length(vP - cameraPosition);
-          float a = x*x*pow(1. - vQ.y, 1.4)*smoothstep(0., .04, vQ.y)*smoothstep(6., 60., d);
+          float a = x*x*pow(max(1. - vQ.y, 0.), 1.4)*smoothstep(0., .04, vQ.y)*smoothstep(6., 60., d);
           a *= .8 + .2*sin(vQ.x*9. + vP.z*.05 + uTime*.3);
           outColor = vec4(vC.rgb*vC.a*a*(1.-arcFogAmt(vP)), 0.);
         }` }));
@@ -255,6 +255,10 @@ export function makeSky() {
           vec3 c = normalize(vec3(-.62, -.34, -1.)); float R = .40;          // planet: angular size by sine
           float b = dot(d, c), h = b*b - (1. - R*R);
           float rim = sqrt(max(0., 1. - b*b));
+          if (b > 0.) {                                                      // the glow also lies under the soft edge of the disc
+            vec3 n = normalize(d - c*b);
+            col += uSpace*vec3(.25,.55,1.)*exp(-max(0., rim - R)*34.)*.9*smoothstep(-.5,.7,dot(n, uKeyDir));
+          }
           if (b > 0. && h > 0.) {
             vec3 n = normalize(d*(b - sqrt(h)) - c);
             vec3 tx = normalize(cross(vec3(.3,1.,.1), n)); vec2 q = vec2(atan(n.x, n.z)*2., n.y*3.1);
@@ -263,13 +267,10 @@ export function makeSky() {
             land = mix(land, vec3(.92), smoothstep(.55,.85,fbm(q*3.1+4.))*.7);
             float l = dot(n, uKeyDir);
             vec3 day = land*uKey*max(l + .08, 0.)*.30;
-            float fr = pow(1. - max(dot(n, -d), 0.), 3.);
+            float fr = pow(max(1. - max(dot(n, -d), 0.), 0.), 3.);
             day += vec3(.25,.55,1.)*fr*smoothstep(-.25,.5,l)*2.4;
             day += vec3(1.,.62,.25)*smoothstep(.70,.95,n2(q*90.))*smoothstep(.50,.72,fbm(q*5.))*smoothstep(.02,-.18,l)*.35;   // cities at night
             col = mix(col, day, uSpace*smoothstep(0., .004, h));
-          } else if (b > 0.) {
-            float g = exp(-(rim - R)*34.); vec3 n = normalize(d - c*b);
-            col += uSpace*vec3(.25,.55,1.)*g*.9*smoothstep(-.5,.7,dot(n, uKeyDir));
           }
         }
         outColor = vec4(col, 1.);

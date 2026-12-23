@@ -111,7 +111,7 @@ export const GLSL_SHADE = /* glsl */`
     float nl = dot(N,L); if (nl <= 0.) return vec3(0.);
     vec3 H = normalize(L+V); float nh = max(dot(N,H),0.), vh = max(dot(V,H),0.);
     float a = max(rough*rough, .02);
-    vec3 F = F0 + (1.-F0)*pow(1.-vh, 5.);
+    float q = max(1.-vh, 0.); vec3 F = F0 + (1.-F0)*(q*q*q*q*q);
     float k = .5*a+.0001; float nv = max(dot(N,V), .05);
     float G = 1./((nv*(1.-k)+k)*(nl*(1.-k)+k)*4.);
     return (dif/PI*(1.-F) + F*min(arcGGX(nh,a)*G, 24.))*nl;

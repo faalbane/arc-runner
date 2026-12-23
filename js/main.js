@@ -14,13 +14,15 @@ import { AudioEngine } from './audio.js';
 import { parseChallenge, makeCard } from './share.js';
 import { dailySeed, DAILY_EPOCH } from './rng.js';
 import { sectorInfo } from './sectors.js';
+import { rollDiff } from './collide.js';
 
 const params = new URLSearchParams(location.search);
 const dev = params.has('dev') ? { sector: +(params.get('sector') || 0), scale: +(params.get('scale') || 0), bot: params.has('bot'), hold: params.has('hold') } : null;
 
 const store = {                                 // storage may be blocked inside a frame
-  get(k, d) { try { const v = localStorage.getItem('arc.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('arc.' + k, JSON.stringify(v)); } catch { /* fine */ } },
+  mem: {},                                      // then this visit still has a best
+  get(k, d) { try { const v = localStorage.getItem('arc.' + k); if (v !== null) return JSON.parse(v); } catch { /* blocked */ } return this.mem[k] ?? d; },
+  set(k, v) { this.mem[k] = v; try { localStorage.setItem('arc.' + k, JSON.stringify(v)); } catch { /* fine */ } },
 };
 
 const canvas = document.getElementById('view');
@@ -28,14 +30,16 @@ const small = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let renderer, post, world, ship, fx, scene, camera, ui, input, audio, sim;
-let state = 'loading', mode = 'endless', seed = 1, timeScale = 1, slowFor = 0, overAt = 0, shake = 0, clock = 0, pausedFrom = null;
+let state = 'loading', mode = 'endless', seed = 1, timeScale = 1, slowFor = 0, overAt = 0, shake = 0, clock = 0;
 let botIn = {}, frameShot = null, heroAt = 0, heroGate = -1, lastResult = null, titleCut = 0;
 const challenge = parseChallenge(location.search);
-const today = dailySeed(); const dayNo = today.day - DAILY_EPOCH + 1;
+let today, dayNo;
+const newDay = () => { today = dailySeed(); dayNo = today.day - DAILY_EPOCH + 1; }; newDay();
 
 // ---- frame size and adaptive resolution ----------------------------------------------------------------
 // The last good scale is remembered, and each visit starts a step above it in case the slowdown was a one-off.
-const quality = { scale: Math.min(1, Math.max(0.45, store.get('quality', 1) * 1.22)), slow: 0, cap: small ? 1.6 : 2 };
+const quality = { scale: Math.min(1, Math.max(0.45, store.get('quality', 1) * 1.22)), slow: 0, limit: 1 / 48, cap: small ? 1.6 : 2 };
+store.set('quality', quality.scale);                    // so it climbs a step per visit until something is slow again
 function resize() {
   const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, quality.cap);
   // Full-screen HDR with 4x MSAA is fill-rate bound: hold the pixel budget, not the pixel ratio.
@@ -43,27 +47,35 @@ function resize() {
   const k = dev?.scale || dpr * fit * quality.scale, W = Math.max(320, Math.round(w * k)), H = Math.max(200, Math.round(h * k));
   renderer.setSize(W, H, false); post.setSize(W, H);
   camera.aspect = w / h; camera.updateProjectionMatrix();
+  if (state === 'pause') post.render(scene, camera);      // resizing clears the canvas, and nothing else draws now
 }
 function watchSpeed(dt) {
-  if (dev?.scale || dt > 0.25 || state === 'pause') return;
-  quality.slow = Math.max(0, quality.slow + (dt > 1 / 48 ? dt : -dt * 0.6));
-  if (quality.slow > 1.1 && quality.scale > 0.45) {
-    quality.scale *= 0.82; quality.slow = 0; store.set('quality', quality.scale);
-    if (quality.scale < 0.7) { post.samples = 2; post.raysOff = true; }
-    resize();
-  }
+  const q = quality, hitch = dt > 0.25 && !(q.last > 0.25); q.last = dt;       // one long frame is a hitch, two in a row a slow machine
+  if (dev?.scale || hitch || document.hidden || state === 'pause') return;
+  q.avg = q.avg ? q.avg + (dt - q.avg) * 0.1 : dt;
+  q.slow = Math.max(0, q.slow + (dt > q.limit ? Math.min(dt, 0.25) : -dt * 0.6));
+  if (q.slow < 1.1 || q.scale < 0.4) return;
+  q.scale = Math.max(0.37, q.scale * (q.avg > 0.07 ? 0.64 : 0.82)); q.slow = 0; store.set('quality', q.scale);
+  if (q.scale < 0.7) { post.samples = 2; post.raysOff = true; }
+  resize();
+}
+// Battery savers hold the display to 30 Hz. Time a few empty frames, so that is not mistaken for a slow GPU.
+async function timeDisplay() {
+  let gap = 1, was = 0;
+  for (let i = 0; i < 10; i++) { const t = await new Promise(requestAnimationFrame); if (was) gap = Math.min(gap, (t - was) / 1000); was = t; }
+  quality.limit = Math.min(1 / 22, Math.max(1 / 48, gap * 1.3));
 }
 
 // ---- runs ----------------------------------------------------------------------------------------------
 function begin(newSeed, startSector = 0, opts = {}) {
   seed = newSeed >>> 0; sim = new Sim({ seed, startSector, ...opts });
-  world.reset(sim.ship.s, seed); ship.reset(); fx.reset(); input.reset();
+  world.setMarks([]); world.reset(sim.ship.s, seed); ship.reset(); fx.reset(); input.reset();
   cam.snap = true; timeScale = 1; slowFor = 0; shake = 0; heroAt = 0; heroGate = -1; overAt = 0; U.uBoom.value.w = 0; hinted.reset();
   const marks = [];
   if (opts.immortal !== true) {
     const best = bestNow = mode === 'daily' ? dailyBest() : store.get('best', 0);
     if (mode === 'challenge' && challenge) marks.push({ s: challenge.dist, label: 'Their run ended here', arc: true });
-    if (best > 500 && mode !== 'challenge') marks.push({ s: best, label: 'Your best' });
+    if (best > 500 && mode !== 'challenge') marks.push({ s: best, label: mode === 'daily' ? 'Your best today' : 'Your best' });
   }
   world.setMarks(marks); marksLeft = marks;
 }
@@ -71,12 +83,13 @@ let marksLeft = [], bestNow = 0;
 const dailyBest = () => { const d = store.get('daily', null); return d && d.day === dayNo ? d.dist : 0; };
 
 function toTitle() {
-  state = 'title'; mode = 'endless';
-  begin((Math.random() * 2 ** 32) >>> 0, dev?.sector ?? [0, 4, 1, 5, 2][(Math.random() * 5) | 0], { immortal: true });
+  newDay(); state = 'title'; mode = 'endless';
+  // The very first visit opens on the best view there is: the Breach, with the planet outside.
+  begin((Math.random() * 2 ** 32) >>> 0, dev?.sector ?? (store.get('runs', 0) ? [0, 4, 1, 5, 2][(Math.random() * 5) | 0] : 4), { immortal: true });
   ui.title({ best: store.get('best', 0), day: dayNo, dailyBest: dailyBest(), challenge }); ui.show('title'); audio.title(); titleCut = 0; input.enabled = false;
 }
 function start(m = mode) {
-  mode = m; const s = m === 'daily' ? today.seed : m === 'challenge' && challenge ? challenge.seed : (Math.random() * 2 ** 32) >>> 0;
+  newDay(); mode = m; const s = m === 'daily' ? today.seed : m === 'challenge' && challenge ? challenge.seed : (Math.random() * 2 ** 32) >>> 0;
   begin(dev && params.get('seed') ? +params.get('seed') : s, dev?.sector ?? 0);
   state = 'play'; ui.show('play'); input.enabled = true; audio.startRun(sim.course.sectorAt(sim.ship.s));
   const n = sim.course.sectorAt(sim.ship.s), info = sectorInfo(n); setSectorUi(n); ui.sector(info.title, info.def.line);
@@ -84,28 +97,39 @@ function start(m = mode) {
 }
 function setSectorUi(n) { document.documentElement.dataset.sector = sectorInfo(n).def.id; document.documentElement.style.setProperty('--accent', sectorInfo(n).def.accent); }
 
+// Keep a better distance at once: the run may be left from the pause screen, or the tab closed.
+function bank() {
+  const dist = Math.floor(sim.stats.dist);
+  if (mode === 'daily' && dist > dailyBest()) store.set('daily', { day: dayNo, dist });
+  if (dist > store.get('best', 0)) store.set('best', dist);
+}
 function finish() {
   state = 'over'; input.enabled = false;
-  const st = sim.stats, dist = Math.floor(st.dist), prev = mode === 'daily' ? dailyBest() : store.get('best', 0);
-  const isBest = dist > prev;
-  if (isBest && mode === 'daily') store.set('daily', { day: dayNo, dist });
-  if (dist > store.get('best', 0) && mode !== 'challenge') store.set('best', dist);
+  const st = sim.stats, dist = Math.floor(st.dist), prev = bestNow, isBest = dist > prev;
   store.set('runs', store.get('runs', 0) + 1);
   lastResult = { mode, dist, best: Math.max(prev, dist), isBest: isBest && prev > 0, sectorTitle: sectorInfo(sim.course.sectorAt(st.dist)).title, threads: st.threads, perfects: st.perfects, grazes: st.grazes, topSpeed: st.topSpeed, time: sim.time, seed, day: dayNo, challenge: mode === 'challenge' ? challenge : null };
   ui.show('over'); ui.over(lastResult); audio.endRun();
 }
-function pause() { if (state !== 'play' || !sim.alive) return; state = 'pause'; input.enabled = false; ui.show('pause'); audio.suspend(); }
+function pause() { if (state !== 'play' || !sim.alive) return; state = 'pause'; bank(); input.enabled = false; ui.show('pause'); audio.suspend(); }
 function resume() { if (state !== 'pause') return; state = 'play'; input.enabled = true; input.reset(); ui.show('play'); audio.resume(); last = performance.now(); }
 
 // ---- first flights: say what the controls do, only when it matters, only until it has been done ----------
 const hinted = {
-  flips: 0, reset() { this.flips = 0; this.on = null; },
+  done: store.get('learnt', {}), runs: 0, arcAt: 0,         // done: how often each turn has carried the ship through a gap, in any run
+  reset() { this.runs = store.get('runs', 0); this.on = null; this.arcAt = 0; },
+  did(k) { this.done[k] = (this.done[k] || 0) + 1; store.set('learnt', this.done); },
+  threaded(g) {
+    const c = Math.abs(Math.sin(g.rot)), turned = Math.abs(rollDiff(sim.ship.roll, g.rot)) < 0.5;      // a wide gap can be passed without turning
+    if (turned && c > 0.9) this.did('flip'); else if (turned && c > 0.1) this.did('roll');
+    if (sim.stats.threads === 2 && !(this.done.arc > 1)) { this.arcAt = clock + 0.9; this.did('arc'); }
+  },
   update() {
-    if (state !== 'play' || !sim.alive || store.get('runs', 0) > 2) return this.set(null);
-    const t = sim.time, g = sim.nextGate, up = g && Math.abs(Math.sin(g.rot)) > 0.9, tilt = g && Math.abs(Math.sin(2 * g.rot)) > 0.9, eta = g ? (g.s - sim.ship.s) / sim.ship.speed : 9;
-    if (t < 4.5) this.set('steer');
-    else if (up && eta < 3.4 && sim.align < 0.7 && this.flips < 3) this.set('flip');
-    else if (tilt && eta < 3.4 && sim.align < 0.7) this.set('roll');
+    if (state !== 'play' || !sim.alive) return this.set(null);
+    const g = sim.nextGate, miss = g && (g.s - sim.ship.s) / sim.ship.speed < 3.4 ? Math.abs(rollDiff(sim.ship.rollTo, g.rot)) : 0, c = g ? Math.abs(Math.sin(g.rot)) : 0;
+    const need = miss < 0.4 ? null : c > 0.9 ? 'flip' : c < 0.1 && miss > 1.2 ? 'level' : 'roll';
+    if (sim.time < 4.5 && this.runs < 3) this.set('steer');
+    else if (need && !(this.done[need === 'roll' ? 'roll' : 'flip'] > 2)) this.set(need);
+    else if (this.arcAt && clock > this.arcAt && clock < this.arcAt + 5) this.set('arc');
     else this.set(null);
   },
   set(k) { if (k === this.on) return; this.on = k; ui.hint(k); },
@@ -119,13 +143,12 @@ function handle(ev) {
 }
 function react(ev) {
   switch (ev.type) {
-    case 'thread': ui.toast(ev.perfect ? 'perfect' : 'thread', ev.perfect ? 'Perfect' : 'Threaded'); if (ev.perfect) flash(0.03, COOL); break;
+    case 'thread': hinted.threaded(ev.gate); ui.toast(ev.perfect ? 'perfect' : 'thread', ev.perfect ? 'Perfect' : 'Threaded'); if (ev.perfect) flash(0.03, COOL); break;
     case 'graze': ui.toast('graze', 'Close'); shake = Math.max(shake, 0.22); buzz(12); break;
-    case 'flip': hinted.flips++; break;
     case 'shieldUp': ui.toast('shield', 'Shield armed'); break;
     case 'shieldBreak': ui.toast('break', 'Shield lost'); slowFor = 0.5; shake = 1.3; flash(0.5, COOL); buzz([40, 30, 60]); break;
     case 'sector': { const i = sectorInfo(ev.n); setSectorUi(ev.n); ui.sector(i.title, i.def.line); audio.setSector(ev.n); break; }
-    case 'crash': if (!heroAt) snap(); ship.explode(ev.nx, ev.ny); shake = 2.4; flash(0.9, HOT); overAt = clock + 1.35; ui.hint(null); buzz([90, 40, 160]); break;
+    case 'crash': bank(); if (!heroAt) snap(); ship.explode(ev.nx, ev.ny); shake = 2.4; flash(0.9, HOT); overAt = clock + 1.35; ui.hint(null); buzz([90, 40, 160]); break;
   }
 }
 const HOT = [1, 0.72, 0.42], COOL = [0.8, 0.92, 1];
@@ -155,24 +178,27 @@ function placeCamera(dt) {
 // Title: slow shots around the demo flight, always looking up the course so the scale shows.
 // Each shot: bearing from astern, elevation (degrees), distance, field of view.
 const SHOTS = [[-40, 9, 8.6, 46], [30, -9, 8.2, 50], [-14, 17, 14, 58], [58, 6, 8, 42]];
+const OPEN_SIDE = [[24, 8, 9.4, 54], [38, 13, 8.6, 50], [10, 16, 13, 58], [58, 6, 8, 42]];   // the Breach: look out through the missing side
 function titleCamera(dt, s, z) {
-  titleCut += dt; const T = 11, k = (titleCut % T) / T - 0.5, a = SHOTS[Math.floor(titleCut / T) % SHOTS.length], wide = Math.min(1, Math.max(0, (camera.aspect - 0.6) / 0.9));
-  const az = THREE.MathUtils.degToRad(a[0] * (0.35 + 0.65 * wide) + k * 14), el = THREE.MathUtils.degToRad(a[1] + k * 4), d = a[2] * (1.55 - 0.55 * wide) * (1 - k * 0.12);
+  titleCut += dt; const T = 11, k = (titleCut % T) / T - 0.5, open = U.uSpace.value > 0.5, a = (open ? OPEN_SIDE : SHOTS)[Math.floor(titleCut / T) % SHOTS.length], wide = Math.min(1, Math.max(0, (camera.aspect - 0.6) / 0.9));
+  const az = THREE.MathUtils.degToRad(a[0] * (open ? 1 : 0.35 + 0.65 * wide) + k * 14), el = THREE.MathUtils.degToRad(a[1] + k * 4), d = a[2] * (1.55 - 0.55 * wide) * (1 - k * 0.12);
   cam.x = damp(cam.x, s.x, 9, dt); cam.y = damp(cam.y, s.y, 9, dt);
   camera.fov = a[3] + (1 - wide) * 20;
   camera.position.set(cam.x + Math.sin(az) * Math.cos(el) * d, cam.y + Math.sin(el) * d, z + Math.cos(az) * Math.cos(el) * d);
   threadCamera(s.s - Math.cos(az) * d, 0.5);
   camera.up.set(Math.sin(k * 0.12), 1, 0); camera.lookAt(cam.x, cam.y, z);
   // hold the ship to the right of the title, or above it on a phone
-  const th = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2); camera.rotateY(Math.atan(0.42 * wide * th * camera.aspect)); camera.rotateX(-Math.atan((0.10 + 0.22 * (1 - wide)) * th));
+  const th = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2); camera.rotateY(Math.atan(0.42 * wide * th * camera.aspect)); camera.rotateX(-Math.atan((0.10 + (challenge ? 0.40 : 0.22) * (1 - wide)) * th));
 }
 // The chase camera is wider than most slots. As it reaches a wall it ducks into the opening the ship just took.
 function threadCamera(camS, inset = 0.25) {
   const p = camera.position;
   for (const { g } of world.gates) {
-    if (g.kind !== 'slit') continue;
-    const k = 1 - smooth01((Math.abs(g.s - camS) - 3) / 24); if (k <= 0) continue;
-    const c = Math.cos(g.rot), n = Math.sin(g.rot), dx = p.x - g.x, dy = p.y - g.y, L = Math.max(0, Math.min(g.halfLen, 60) - 1), H = Math.max(0, g.halfGap - inset - 0.35);
+    if (g.kind !== 'slit' && inset > 0.3) continue;                        // the title looks in from the side: only walls matter there
+    const crack = g.from < g.s - 1; let k = 1 - smooth01((Math.max(g.from - camS, camS - g.s) - 3) / 24); if (k <= 0) continue;
+    const c = Math.cos(g.rot), n = Math.sin(g.rot);
+    if (g.kind !== 'slit' && !crack) { k *= 1 - smooth01((Math.abs((cam.y - g.y) * c - (cam.x - g.x) * n) - g.halfGap) / 3); if (k <= 0) continue; }
+    const dx = p.x - g.x, dy = p.y - g.y, L = Math.max(0, Math.min(g.halfLen, 60) - 1), H = Math.max(0, g.halfGap - inset - (crack ? 0.55 : 0.35));
     const u = Math.max(-L, Math.min(L, dx * c + dy * n)), v = Math.max(-H, Math.min(H, -dx * n + dy * c));
     let mx = (g.x + u * c - v * n - p.x) * k, my = (g.y + u * n + v * c - p.y) * k; const m = Math.hypot(mx, my), lim = inset > 0.3 ? 9 : 2.6;
     if (m > lim) { mx *= lim / m; my *= lim / m; }
@@ -196,7 +222,7 @@ function frame(dt) {
   const gdt = dt * timeScale;
   const cmd = state === 'title' || dev?.bot ? botInput(sim, botIn) : state === 'play' && sim.alive ? input.sample(dt, sim) : idle;
   sim.step(gdt, cmd); for (const ev of sim.events) handle(ev);
-  for (const m of marksLeft) if (state === 'play' && !m.done && sim.alive && sim.ship.s > m.s) { m.done = true; ui.toast('record', m.arc ? 'You passed them' : 'New best'); audio.handle({ type: 'record' }); }
+  for (const m of marksLeft) if (state === 'play' && !m.done && sim.alive && sim.ship.s >= m.s + 1) { m.done = true; ui.toast('record', m.arc ? 'You passed them' : 'New best'); audio.handle({ type: 'record' }); }
   const s = sim.ship, q = Math.min(1, (s.speed - 60) / 140);
 
   U.uTime.value += gdt; U.uShipS.value = s.s; U.uSpeed.value = q;
@@ -215,7 +241,7 @@ function frame(dt) {
   post.render(scene, camera);
 
   if (state === 'play') {
-    const g = sim.nextGate; hud.dist = sim.stats.dist; hud.speed = s.speed; hud.arc = sim.arc; hud.shield = sim.shield; hud.align = sim.align; hud.gateIn = g ? (g.s - s.s) / s.speed : null; hud.best = bestNow;
+    const g = sim.nextGate; hud.dist = sim.stats.dist; hud.speed = s.speed; hud.arc = sim.arc; hud.shield = sim.shield; hud.align = sim.align; hud.tilt = g ? rollDiff(s.roll, g.rot) : 0; hud.gateIn = g ? (g.s - s.s) / s.speed : null; hud.best = bestNow;
     ui.hud(hud); hinted.update(); if (sim.alive) hero();
     if (!sim.alive && overAt && clock > overAt) { overAt = 0; finish(); }
   }
@@ -241,9 +267,11 @@ async function boot() {
     onShareImage: () => makeCard(frameShot || canvas, lastResult),
   });
   ui.show('loading'); ui.setMuted?.(audio.muted);
-  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, powerPreference: 'high-performance' }); }
+  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' }); }
   catch (e) { ui.fail?.(); throw e; }
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
+  // Metal is quicker with first-vertex flat values; all of ours are the same across a triangle.
+  try { const pv = renderer.getContext().getExtension('WEBGL_provoking_vertex'); pv?.provokingVertexWEBGL(pv.FIRST_VERTEX_CONVENTION_WEBGL); } catch { /* optional */ }
   scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(66, 1, 0.4, 5000);
   post = new Post(renderer, { samples: quality.scale < 0.7 ? 2 : 4 }); post.raysOff = quality.scale < 0.7;
   const maps = await buildHullTextures(small ? 512 : 1024, Math.min(8, renderer.capabilities.getMaxAnisotropy()), (p) => ui.progress(p * 0.8));
@@ -254,6 +282,7 @@ async function boot() {
   sim = new Sim({ seed: 1 }); world.reset(0, 1); world.update(0, sim); ui.progress(0.86);
   // Compile everything now, not in the first turn of the first run.
   try { await renderer.compileAsync(scene, camera); } catch { /* compiles on first use instead */ }
+  await timeDisplay();
   ui.progress(1);
   document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.suspend(); } else if (state !== 'pause') audio.resume(); });
   addEventListener('blur', () => { if (state === 'play') input.reset(); });

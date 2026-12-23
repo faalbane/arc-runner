@@ -10,9 +10,9 @@ const PRESS_GUARD = 350;       // ms: a button mashed during the crash must not 
 
 // What each device calls its controls. **bold** marks the name of the control.
 const LEGEND = {
-  mouse: [['Mouse or WASD', 'to steer'], ['Click or Space', 'to flip on edge'], ['Q and E', 'to turn 45°'], ['Esc', 'to pause']],
+  mouse: [['Mouse or WASD', 'to steer'], ['Click or Space', 'to fly on edge'], ['Q and E', 'to turn 45°'], ['Esc', 'to pause']],
   touch: [['Drag anywhere', 'to steer'], ['Flip', 'to fly on edge'], ['Arrows', 'to turn 45°']],
-  pad: [['Left stick', 'to steer'], ['A', 'to flip on edge'], ['Bumpers', 'to turn 45°'], ['Start', 'to pause']],
+  pad: [['Left stick', 'to steer'], ['A', 'to fly on edge'], ['Bumpers', 'to turn 45°'], ['Start', 'to pause']],
 };
 LEGEND.keys = LEGEND.mouse;
 
@@ -22,14 +22,18 @@ const HINTS = {
     touch: '**Drag anywhere** to steer', pad: 'The **left stick** steers',
   },
   flip: {
-    mouse: '**Click** or **Space** flips the ship on its side', keys: '**Space** flips the ship on its side',
-    touch: '**Flip** turns the ship on its side', pad: '**A** flips the ship on its side',
+    mouse: '**Click** or **Space** to fly on edge', keys: '**Space** to fly on edge',
+    touch: '**Flip** to fly on edge', pad: '**A** to fly on edge',
   },
   roll: {
-    mouse: '**Q** and **E** turn an eighth. Hold to spin', keys: '**Q** and **E** turn an eighth. Hold to spin',
-    touch: 'The **arrows** turn an eighth. Hold to spin', pad: 'The **bumpers** turn an eighth. Hold to spin',
+    mouse: '**Q** and **E** turn 45°. Hold to spin', keys: '**Q** and **E** turn 45°. Hold to spin',
+    touch: 'The **arrows** turn 45°. Hold to spin', pad: 'The **bumpers** turn 45°. Hold to spin',
   },
-  arc: 'Thread gaps and pass close to fill the arc. **Full, it takes one hit for you**',
+  level: {
+    mouse: '**Click** or **Space** to fly flat again', keys: '**Space** to fly flat again',
+    touch: '**Flip** to fly flat again', pad: '**A** to fly flat again',
+  },
+  arc: 'Gaps and near misses fill the arc. **A full arc takes one hit for you**',
 };
 
 // lane 0: news, lane 1: threading, lane 2: near misses. One toast per lane, so they never overlap.
@@ -61,6 +65,11 @@ export class UI {
     this._bind();
     this.setDevice(matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse');
     this.show('loading');
+    // Inside a page the keys arrive only after the first click: do not promise Space before that.
+    if (self !== top && !document.hasFocus()) {
+      this.root.classList.add('no-keys');
+      addEventListener('focus', () => this.root.classList.remove('no-keys'), { once: true });
+    }
   }
 
   // ---- screens ----
@@ -107,14 +116,17 @@ export class UI {
     setText($('o-mode'), r.mode === 'daily' ? `Daily run #${dailyNumber(r.day)}` : r.mode === 'challenge' ? 'Challenge' : '');
     setText($('o-sector'), r.sectorTitle || '');
     setText($('o-dist'), metres(r.dist));
+    $('o-dist').parentElement.classList.toggle('long', dist > 9999);
     setText($('o-threads'), metres(r.threads)); setText($('o-perfects'), metres(r.perfects));
     setText($('o-grazes'), metres(r.grazes)); setText($('o-speed'), String(kmh(r.topSpeed)));
 
     const lines = [];
-    if (r.isBest) lines.push('**New best**');
+    const day = r.mode === 'daily' ? ' today' : '';
+    if (r.isBest) lines.push(`**New best${day}**`);
     if (rival && dist > rival) lines.push(`**Challenge beaten** by ${metres(dist - rival)} m`);
+    else if (rival === dist && rival) lines.push('**Level with the challenge**, to the metre');
     else if (rival) lines.push(`${metres(rival - dist)} m short of the challenge`);
-    else if (!r.isBest && best > dist) lines.push(`${metres(best - dist)} m short of your best`);
+    else if (!r.isBest && best > dist) lines.push(`${metres(best - dist)} m short of your best${day}`);
     this._rich($('o-verdict'), lines.join('  '));
 
     $('b-post').href = xIntent(r);
@@ -166,11 +178,11 @@ export class UI {
     const near = h.gateIn == null ? 0 : Math.round(clamp01((2.3 - h.gateIn) / 0.6) * 20) / 20;
     if (near !== this._near) { this._near = near; this._fit.style.opacity = near; }
     if (near > 0) {
-      const deg = Math.round((1 - clamp01(h.align)) * 62);
+      const deg = Math.round((h.tilt || 0) * 180 / Math.PI);        // the bar is the wing, the marks are the gap
       if (deg !== this._deg) {
         this._deg = deg;
         this._bar.style.transform = `rotate(${-deg}deg)`;
-        this._fit.classList.toggle('ok', deg < 6);
+        this._fit.classList.toggle('ok', Math.abs(deg) < 9);
       }
     }
   }
@@ -178,6 +190,7 @@ export class UI {
   toast(kind, text) {
     const t = TOASTS[kind] || TOASTS.thread, lane = this._lanes[t.lane];
     lane.anim?.cancel();
+    if (t.lane && !this._hint) $('hint').classList.add('cut');          // the answer replaces the question
     const el = lane.el;
     if (el._kind !== kind) { el._kind = kind; el.dataset.kind = kind; }
     setText(el, text || t.text);
@@ -213,10 +226,11 @@ export class UI {
   hint(text) {
     this._hint = text || null;
     const el = $('hint'), preset = HINTS[text];
+    if (text) el.classList.remove('cut');
     this.root.classList.toggle('hinting', !!text);
-    this.root.classList.toggle('cue-flip', text === 'flip');
+    this.root.classList.toggle('cue-flip', text === 'flip' || text === 'level');
     this.root.classList.toggle('cue-turn', text === 'roll');
-    if (!text) { el.classList.remove('on'); return; }
+    if (!text) { el.classList.toggle('cut', this._lanes.some((l, i) => i && l.anim?.playState === 'running')); el.classList.remove('on'); return; }
     this._rich(el, preset ? (typeof preset === 'string' ? preset : preset[this.device]) : text);
     el.classList.add('on');
   }
@@ -257,6 +271,7 @@ export class UI {
   async picture(source) {
     const card = isCard(source) ? source : await makeCard(source, this.result);
     const blob = await new Promise((done) => card.toBlob(done, 'image/png'));
+    if (this.screen !== 'over') return;                    // already flying again
     const name = `arc-runner-${Math.floor(this.result.dist)}m.png`;
     if (this.device === 'touch' && navigator.canShare) {
       const file = new File([blob], name, { type: 'image/png' });
@@ -268,6 +283,7 @@ export class UI {
     this._picUrl = URL.createObjectURL(blob);
     $('pic-img').src = this._picUrl;
     $('pic-down').href = this._picUrl; $('pic-down').download = name;
+    $('pic-down').hidden = self !== top;      // a sandboxed frame blocks downloads without a word
     setText($('pic-help'), this.device === 'touch' ? 'Press and hold the picture to save it.' : 'Right click the picture to copy or save it.');
     $('picture').showModal();
   }

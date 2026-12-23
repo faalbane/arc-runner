@@ -106,7 +106,7 @@ export function discClearance(sx, sy, roll, hw, hh, bx, by, r, out = null) {
 
 // Pillars, girders and rocks are drawn round, so off their middle they are thinner than their half sizes.
 // A hit is judged on the widest part that is level with the ship's length, not on the box around the shape.
-const ROCK = 0.86;                      // a rock's lumpy outline lies at 0.8 to 1.04 of its nominal radius
+const ROCK = 0.80;                      // a rock's lumpy outline lies at 0.6 to 1.0 of its nominal radius: better a brush than a hit on nothing
 function bulge(prim, shipS) {
   if (prim.hs < 0.5) return 1;          // a thread of light has no round to speak of
   const e = Math.max(0, Math.abs(prim.s - shipS) - SHIP.hl) / prim.hs;

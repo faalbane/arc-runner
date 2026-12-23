@@ -49,9 +49,8 @@ body {
   -webkit-tap-highlight-color: transparent; touch-action: none;
 }
 #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-.flying #view {
-  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none'%3E%3Ccircle cx='16' cy='16' r='9' stroke='%23000' stroke-opacity='.35' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='9' stroke='%23fff' stroke-opacity='.75' stroke-width='1.2'/%3E%3Ccircle cx='16' cy='16' r='1.4' fill='%23fff'/%3E%3C/svg%3E") 16 16, crosshair;
-}
+/* No cursor in flight: the pointer steers across the course, so a sight on the screen would point somewhere else. */
+.flying #view { cursor: none; }
 .defs, .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 #ui { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
@@ -69,6 +68,7 @@ body {
 [data-screen=title] .shade::before {
   background:
     linear-gradient(to top, rgba(var(--dark), .84), rgba(var(--dark), .5) 28%, transparent 62%),
+    radial-gradient(46% 30% at 100% 0%, rgba(var(--dark), .62), transparent),
     radial-gradient(120% 90% at 0% 100%, rgba(var(--dark), .6), transparent 62%);
 }
 [data-screen=over] .shade::before {
@@ -79,7 +79,7 @@ body {
 [data-screen=pause] .shade::before { background: rgba(var(--dark), .72); }
 
 /* The Archive is white from wall to wall: grade the top and bottom of the frame, as a film would. */
-[data-sector=archive] { --scrim: .42; }
+[data-sector=archive] { --scrim: .7; }
 #ui[data-screen=over][data-sector=archive] .shade { background: rgba(18, 28, 36, .42); }
 [data-screen=play][data-sector=archive] .shade, [data-screen=play][data-sector=archive] .shade::before { opacity: 1; }
 [data-screen=play][data-sector=archive] .shade::before {
@@ -110,7 +110,7 @@ body {
 .btn.primary:hover { background: var(--accent); border-color: var(--accent); }
 .btn.primary:active { filter: brightness(.86); }
 kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; padding-left: 14px; border-left: 1px solid; }
-.btn:not(.primary) kbd, [data-device=touch] kbd, [data-device=pad] kbd { display: none; }
+.btn:not(.primary) kbd, .no-keys kbd, [data-device=touch] kbd, [data-device=pad] kbd { display: none; }
 
 .quiet {
   display: inline-flex; align-items: center; gap: 9px; min-height: 44px;
@@ -210,9 +210,9 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
 .lane0 { --at: calc(var(--vh) - var(--t) - var(--b) - var(--dist) - 142px - var(--gauge) / 6); font-size: 32px; }
 .lane1 { --at: 32px; font-size: 25px; }
 .lane2 { --at: 2px; font-size: 19px; font-weight: 500; }
-.toast:is([data-kind=perfect], [data-kind=shield], [data-kind=record]) { color: var(--accent-text); }
-[data-sector=archive] .toast { --accent-text: var(--accent); text-shadow: 0 0 10px rgba(var(--dark), .4); }
-[data-sector=archive] .toast:is([data-kind=thread], [data-kind=graze], [data-kind=break]) { color: var(--ink); text-shadow: 0 0 10px rgba(255, 255, 255, .5); }
+/* White words on their own patch of shade: an accent colour is also the colour of the fog behind it. */
+.toast::before { content: ''; position: absolute; z-index: -1; inset: -1.3em -2.4em; background: radial-gradient(closest-side, rgba(var(--dark), .66), rgba(var(--dark), .36) 50%, transparent); }
+.toast:is([data-kind=perfect], [data-kind=shield], [data-kind=record])::after { content: ''; position: absolute; left: 0; right: 0; bottom: -.36em; height: 2px; background: var(--accent); }
 
 .hint {
   isolation: isolate; position: absolute; left: 50%; bottom: var(--hint-b); width: min(92vw, 660px); margin-left: max(-46vw, -330px);
@@ -220,9 +220,10 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
   text-shadow: 0 0 14px rgba(0, 0, 0, .8), 0 1px 3px rgba(0, 0, 0, .6);
   opacity: 0; transform: translateY(8px); transition: opacity .35s, transform .5s cubic-bezier(.1, .8, .2, 1);
 }
-.hint::before { content: ''; position: absolute; z-index: -1; inset: -44px 0; background: radial-gradient(closest-side, rgba(var(--dark), var(--scrim)), transparent); }
+.hint::before { content: ''; position: absolute; z-index: -1; inset: -56px -4%; background: radial-gradient(closest-side, rgba(var(--dark), .62), rgba(var(--dark), .4) 50%, transparent); }
 .hint.on { opacity: 1; transform: none; }
 .hint b { font-weight: 700; }
+.hint.cut { opacity: 0; transition: none; }
 .hinting :is(.lane1, .lane2) { visibility: hidden; }
 
 .card { position: absolute; left: var(--l); bottom: var(--card-b); opacity: 0; will-change: transform, opacity; text-shadow: 0 0 26px rgba(0, 0, 0, .55), 0 1px 3px rgba(0, 0, 0, .35); }
@@ -230,7 +231,7 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
   content: ''; position: absolute; z-index: -1; inset: -110px -160px -110px calc(var(--l) * -1 - 24px);
   background: radial-gradient(100% 50% at 0 50%, rgba(var(--dark), var(--scrim)), rgba(var(--dark), calc(var(--scrim) * .5)) 50%, transparent);
 }
-.card h2 { font-weight: 300; font-stretch: 125%; font-size: clamp(38px, 4.5vw, 84px); line-height: 1.02; letter-spacing: -.012em; }
+.card h2 { font-weight: 300; font-stretch: 125%; font-size: clamp(36px, 3.7vw, 70px); line-height: 1.02; letter-spacing: -.012em; }
 .card p { margin-top: 10px; font-size: clamp(19px, 1.7vw, 27px); }
 
 /* ---- touch buttons: a thumb's arc in the lower right corner ---- */
@@ -289,7 +290,7 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
 
 /* ---- picture dialog ---- */
 
-dialog { margin: auto; border: 0; color: #fff; background: none; width: min(94vw, 1080px, (100vh - 150px) * 1.777); max-width: none; max-height: none; }
+dialog { margin: auto; border: 0; overflow: visible; color: #fff; background: none; width: min(94vw, 1080px, (100vh - 150px) * 1.777); max-width: none; max-height: none; }
 dialog::backdrop { background: rgba(3, 7, 10, .88); }
 dialog img { display: block; width: 100%; height: auto; -webkit-user-select: auto; user-select: auto; -webkit-touch-callout: default; touch-action: manipulation; }
 .pic-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 18px; }
@@ -390,6 +391,9 @@ dialog img { display: block; width: 100%; height: auto; -webkit-user-select: aut
   [data-device=touch] .lane1 { --at: 30px; }
   [data-device=touch] .lane2 { --at: 0px; }
 }
+
+@media (orientation: portrait) { :root { --card-b: 47vh; } }
+@media (max-width: 560px) and (orientation: portrait) { .score.long { font-size: calc(var(--score) * .79); } }
 
 /* ---- phones held sideways ---- */
 

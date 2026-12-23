@@ -10,23 +10,23 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="canonical" href="https://faalbane.github.io/arc-runner/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Arc Runner">
 <meta property="og:title" content="Arc Runner">
 <meta property="og:description" content="Fly through a derelict ship the size of a world. How far can you get?">
-<meta property="og:url" content="https://faalbane.github.io/arc-runner/">
 <meta property="og:image" content="https://faalbane.github.io/arc-runner/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A small flat ship on its wingtip, threading a gap inside a vast derelict vessel">
+<meta property="og:image:alt" content="The ship banking past a planet, seen through the broken hull of the Arc">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@faalbane">
 <meta name="twitter:creator" content="@faalbane">
 <meta name="twitter:title" content="Arc Runner">
 <meta name="twitter:description" content="Fly through a derelict ship the size of a world. How far can you get?">
 <meta name="twitter:image" content="https://faalbane.github.io/arc-runner/og.jpg">
+<meta name="twitter:image:alt" content="The ship banking past a planet, seen through the broken hull of the Arc">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/saira.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="modulepreload" href="js/main.js">
 <link rel="modulepreload" href="vendor/three.module.min.js">
@@ -145,7 +145,7 @@
     <div id="touch">
       <button class="pad-btn turn-l" data-turn="1" aria-label="Turn left"><svg><use href="#i-left"/></svg></button>
       <button class="pad-btn turn-r" data-turn="-1" aria-label="Turn right"><svg><use href="#i-right"/></svg></button>
-      <button class="pad-btn flip" data-flip aria-label="Flip the ship on its side">Flip</button>
+      <button class="pad-btn flip" data-flip aria-label="Flip: fly on edge">Flip</button>
     </div>
   </section>
 
@@ -195,7 +195,7 @@
     <img id="pic-img" alt="Your result as a picture">
     <div class="pic-row">
       <p id="pic-help"></p>
-      <a class="btn" id="pic-down" download="arc-runner.png">Download</a>
+      <a class="btn" id="pic-down" download="arc-runner.png">Save</a>
       <button class="btn primary" data-act="close">Done</button>
     </div>
   </dialog>

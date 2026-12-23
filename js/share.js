@@ -27,6 +27,7 @@ export function shareText(r) {
   const d = `${metres(r.dist)} m`, at = r.sectorTitle || 'The Intake', rival = r.challenge?.dist;
   if (r.mode === 'daily') return `Arc Runner daily #${dailyNumber(r.day)}: ${d}, out in ${at}. Everyone gets the same course today:`;
   if (rival && r.dist > rival) return `You set ${metres(rival)} m. I flew ${d} on the same course and went down in ${at}. Your turn again:`;
+  if (rival && Math.floor(r.dist) === rival) return `${d} each: ${at} stopped us both on the same metre. Same course, break the tie:`;
   if (rival) return `${metres(rival)} m to beat and I got ${d} before ${at} got me. Same course, see if you can do better:`;
   if (r.isBest) return `My best run yet: ${d} into the Arc, then a wall in ${at}. Same course, your turn:`;
   return `I flew ${d} into the Arc and hit a wall in ${at}. Same course, your turn:`;
@@ -122,6 +123,7 @@ export async function makeCard(frame, r) {
   x = M;
   const stats = [[r.threads, 'threaded'], [r.perfects, 'perfect'], [r.grazes, 'near misses'], [kmh(r.topSpeed), 'km/h']];
   for (const [n, label] of stats) {
+    if (!n) continue;                                  // a short run has nothing to say about gaps
     x = say((n || 0).toLocaleString('en-US'), x, H - M, font(500, 'normal', 27));
     x = say(label, x + 9, H - M, font(400, 'condensed', 27), 'rgba(255,255,255,.72)') + 34;
   }

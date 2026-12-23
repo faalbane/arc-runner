@@ -3,7 +3,7 @@
 A browser flying game. You pilot a small, wide, flat ship through the inside of the Arc, a derelict vessel so
 large it curves away from you. Speed only goes up. One number matters: how far you got.
 Inspirations: the pick-up-and-die purity of Cube Runner, and the feeling of a trench run inside a capital ship.
-All designs, names and sounds are original. Nothing may copy a film's ships, sounds or names.
+All designs, names and sounds are original.
 
 Static site, no build step, ES modules, only dependency `vendor/three.module.min.js` (r188). Runs from GitHub
 Pages and inside a sandboxed iframe (localStorage may throw, `window.open`, Web Share, device motion may be missing).
@@ -17,9 +17,9 @@ The ship is symmetric under a half turn: compare rolls modulo PI.
 ## Files
 | file | what | pure (Node-safe) |
 |---|---|---|
-| config.js, rng.js, sectors.js | constants, seeded RNG, palettes. Already written, read them | yes |
+| config.js, rng.js, sectors.js | constants, seeded RNG, palettes | yes |
 | collide.js, course.js, sim.js, bot.js | game rules | yes |
-| glsl.js | shared uniforms `U`, `arcMaterial()`, lighting. Already written, read it | no |
+| glsl.js | shared uniforms `U`, `arcMaterial()`, lighting | no |
 | textures.js, world.js, post.js, main.js | hull rendering, scenery, post, loop | no |
 | ship.js, fx.js | ship model, trails, shield, explosion, sparks, speed streaks | no |
 | audio.js | all sound, synthesised | no |

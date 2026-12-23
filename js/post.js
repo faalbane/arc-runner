@@ -2,19 +2,23 @@
 import * as THREE from '../vendor/three.module.min.js';
 
 const VS = /* glsl */`precision highp float; in vec3 position; out vec2 vUv; void main(){ vUv = position.xy*.5+.5; gl_Position = vec4(position.xy, 0., 1.); }`;
-const FS = (body, u) => /* glsl */`precision highp float; in vec2 vUv; out vec4 o; ${u}\n${body}`;
+const FS = (body, u) => /* glsl */`precision highp float; precision highp sampler2D; in vec2 vUv; out vec4 o; ${u}\n${body}`;
 
 const pass = (u, body, uniforms, extra = {}) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VS, fragmentShader: FS(body, u), uniforms, depthTest: false, depthWrite: false, ...extra });
 
 export class Post {
   constructor(renderer, { samples = 4, levels = 6 } = {}) {
-    this.r = renderer; this.samples = samples; this.levels = levels;
+    this.r = renderer; this.levels = levels; this.samples = samples;
+    // Without float targets the frame would stay black: fall back to 8 bits. The sample count is a limit per format.
+    const gl = renderer.getContext(), hdr = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+    this.type = hdr ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    this.most = Math.max(0, ...(gl.getInternalformatParameter(gl.RENDERBUFFER, hdr ? gl.RGBA16F : gl.RGBA8, gl.SAMPLES) || []));
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     this.quad = new THREE.Mesh(g); this.quad.frustumCulled = false; this.scene = new THREE.Scene(); this.scene.add(this.quad); this.cam = new THREE.Camera();
     const t = () => ({ value: null }), v2 = () => ({ value: new THREE.Vector2() });
 
     this.down = pass('uniform sampler2D t; uniform vec2 px; uniform float first;', `
-      vec3 s(vec2 d){ return min(texture(t, vUv + d*px).rgb, vec3(40.)); }
+      vec3 s(vec2 d){ return min(max(vec3(0.), texture(t, vUv + d*px).rgb), vec3(40.)); }
       float w(vec3 c){ return 1./(1. + max(c.r, max(c.g, c.b))); }
       void main(){
         vec3 a=s(vec2(-2,2)),b=s(vec2(0,2)),c=s(vec2(2,2)),d=s(vec2(-2,0)),e=s(vec2(0)),f=s(vec2(2,0)),g=s(vec2(-2,-2)),h=s(vec2(0,-2)),i=s(vec2(2,-2)),j=s(vec2(-1,1)),k=s(vec2(1,1)),l=s(vec2(-1,-1)),m=s(vec2(1,-1));
@@ -48,12 +52,13 @@ export class Post {
         float amt = (speed*.050 + dead*.03)*smoothstep(.18, .95, d)*keep;
         float j = h(gl_FragCoord.xy + fract(time)*61.); vec3 col = vec3(0.);
         float ca = .0016 + .0035*speed + dead*.004;
-        for (int i = 0; i < 7; i++) {
-          float q = (float(i) + j)/7.; vec2 p = c + v*(1. - amt*q);
+        float n = clamp(ceil(amt*d*res.y*.5), 1., 7.);            // a sample per 2 px of blur: the still middle of the picture needs only one
+        for (float i = 0.; i < n; i++) {
+          float q = (i + j)/n; vec2 p = c + v*(1. - amt*q);
           vec2 k = v*ca*min(d, 1.)*keep;
-          col += vec3(texture(t, p + k).r, texture(t, p).g, texture(t, p - k).b);
+          col += vec3(textureLod(t, p + k, 0.).r, textureLod(t, p, 0.).g, textureLod(t, p - k, 0.).b);
         }
-        col /= 7.;
+        col /= n;
         vec3 bl = texture(b, vUv).rgb/6.;
         col = mix(col, bl, bloom); col += texture(r, vUv).rgb*rays;
         vec2 fs = (vUv - ship)*vec2(aspect,1.); col *= expo; col += tint*flash*(.12 + .88*exp(-dot(fs,fs)*5.));
@@ -70,8 +75,8 @@ export class Post {
   setSize(w, h) {
     this.w = w; this.h = h;
     for (const t of [this.hdr, this.ray, ...this.mips]) t?.dispose();
-    const o = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false };
-    this.hdr = new THREE.WebGLRenderTarget(w, h, { ...o, depthBuffer: true, samples: this.samples });
+    const o = { type: this.type, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false };
+    this.hdr = new THREE.WebGLRenderTarget(w, h, { ...o, depthBuffer: true, resolveDepthBuffer: false, samples: Math.min(this.samples, this.most) });
     this.mips = []; let a = w, b = h;
     for (let i = 0; i < this.levels; i++) { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); this.mips.push(new THREE.WebGLRenderTarget(a, b, o)); }
     const q = this.mips[1]; this.ray = new THREE.WebGLRenderTarget(q.width, q.height, o);

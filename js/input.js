@@ -38,7 +38,8 @@ export class Input {
     this._turn = new Map();                       // what is holding a turn: key or pointer -> { dir, t }
     this._queue = { l: 0, r: 0, flip: 0 };        // one-shots waiting for the next sample
     this._wake = 0; this._wakeAt = 0; this._wheel = 0; this._wheelAt = this._wheelLast = 0;
-    this._pad = { x: 0, y: 0, prev: [], raf: 0 };
+    this._key = { x: { dir: 0, t: 0 }, y: { dir: 0, t: 0 } };
+    this._pad = { x: 0, y: 0, rx: 0, ry: 0, prev: [], raf: 0 };
     this._mx = this._my = NaN;                    // last mouse position, in px
     this._stale = true;                           // the wanted position means nothing until the next sample
     this._bind();
@@ -49,7 +50,7 @@ export class Input {
   get enabled() { return this._enabled; }
   set enabled(on) {
     if (on === this._enabled) return;
-    this._enabled = !!on;
+    this._enabled = !!on; this._since = performance.now();
     document.documentElement.classList.toggle('flying', this._enabled);
     this.reset();
   }
@@ -87,7 +88,8 @@ export class Input {
     if (p.still <= 0) { const melt = Math.exp(-dt / (HANDOVER / 3)); p.ox *= melt; p.oy *= melt; }
 
     const has = (k) => (this._held.has(k) ? 1 : 0);
-    if (this.device === 'keys') { o.mode = 'stick'; o.ax = has('r') - has('l'); o.ay = has('u') - has('d'); }
+    const kx = this._soft('x', has('r') - has('l'), dt), ky = this._soft('y', has('u') - has('d'), dt);
+    if (this.device === 'keys') { o.mode = 'stick'; o.ax = kx; o.ay = ky; }
     else if (this.device === 'pad') { o.mode = 'stick'; o.ax = this._pad.x; o.ay = this._pad.y; }
     else { o.mode = 'point'; o.ax = o.ay = 0; }
     o.px = clamp(p.x + p.ox, -BOUNDS.x, BOUNDS.x);
@@ -101,6 +103,13 @@ export class Input {
     o.tapL = q.l > 0; o.tapR = q.r > 0; o.flip = q.flip > 0;
     if (o.tapL) q.l--; if (o.tapR) q.r--; if (o.flip) q.flip--;
     return o;
+  }
+
+  // A key is all or nothing. Starting at 40% and filling up over a fifth of a second makes a tap a small correction.
+  _soft(axis, dir, dt) {
+    const k = this._key[axis];
+    if (dir !== k.dir) { k.dir = dir; k.t = 0; } else k.t += dt;
+    return dir * Math.min(1, 0.4 + 0.6 * k.t / 0.22);
   }
 
   // ---- devices ----
@@ -183,7 +192,7 @@ export class Input {
       if (!this._enabled || control(e)) return;
       window.focus();                                   // inside a frame the keys need this
       if (touch) { if (!this._drag) this._drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; }
-      else if (e.button === 0) this._flip();
+      else if (e.button === 0 && performance.now() - this._since > 300) this._flip();   // not the second half of a double click on Launch
     });
     on(window, 'pointermove', (e) => {
       if (e.pointerType !== 'touch') { this._mouse(e); return; }
@@ -254,7 +263,7 @@ export class Input {
   }
 
   _keyDown(e) {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('input')) return;
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('input')) return;
     // Letters go by what is printed on the key, except on keyboards without Latin letters.
     const key = e.key > '\x7f' ? e.code.replace('Key', '').toLowerCase() : (e.key || '').toLowerCase();
     if (!e.repeat) this._press('keys');
@@ -305,7 +314,9 @@ export class Input {
     const edge = (i) => down(i) && !s.prev[i];
     const pressed = pad.buttons.some((b, i) => b.pressed && !s.prev[i]);
     if (pressed) this._press('pad');
-    if (pressed || g > 0) this._use('pad');
+    // A worn stick rests off centre: only one that moves takes over from the mouse.
+    if (len < DEADZONE / 2) s.rx = s.ry = 0;
+    if (pressed || (g > 0 && Math.hypot(rx - s.rx, ry - s.ry) > 0.12)) { s.rx = rx; s.ry = ry; this._use('pad'); }
 
     if (edge(9)) announce('arccommand', 'pause');
     if (this._enabled) {
