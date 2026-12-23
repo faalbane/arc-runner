@@ -346,7 +346,7 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
 #o-mode:not(:empty) { color: var(--accent-text); margin-right: .7em; }
 .score { font-size: var(--score); font-weight: 300; line-height: .86; letter-spacing: -.02em; margin: .1em 0 .1em -.045em; white-space: nowrap; }
 .score .unit { font-size: .38em; letter-spacing: 0; color: var(--dim); margin-left: .22em; }
-.verdict { min-height: 1.3em; font-size: clamp(19px, 1.7vw, 27px); line-height: 1.3; white-space: pre-wrap; }
+.verdict { display: flex; flex-wrap: wrap; gap: 0 1.1em; min-height: 1.3em; font-size: clamp(19px, 1.7vw, 27px); line-height: 1.3; }
 .verdict b { font-weight: 600; color: var(--accent-text); }
 
 .track { --start: var(--l); position: relative; flex: none; margin: 0 calc(var(--r) * -1) 0 calc(var(--l) * -1); height: clamp(56px, 11vh, 118px); }
@@ -446,6 +446,7 @@ dialog img { display: block; width: 100%; height: auto; -webkit-user-select: aut
   .wm-tall { display: inline; width: 100%; max-width: 400px; }
   .btn { padding: 0 16px; }
   #s-front .btn { flex: 1 1 100%; }
+  .story { font-size: min(20px, 5.1vw); }
   .foot { flex-flow: column nowrap; align-items: flex-start; }
   .legend { gap: 2px 18px; font-size: 16px; }
   .card { right: var(--r); }
@@ -465,13 +466,23 @@ dialog img { display: block; width: 100%; height: auto; -webkit-user-select: aut
   .stats div { display: flex; align-items: baseline; gap: 7px; white-space: nowrap; }
   .stats dt { font-size: 16px; }
   .stats dd { order: -1; font-size: 21px; }
-  .story { font-size: 18px; }
   .card h2 { font-size: 8.4vw; }
   .hint { font-size: 19px; }
   .mile b { font-size: 30px; }
   #s-over .btn { min-height: 48px; }
   #s-over .btn.primary { min-height: 58px; }
   #s-over .actions { gap: 10px; }
+}
+@media (max-width: 560px) and (max-height: 600px) and (orientation: portrait) {
+  .track { height: 48px; }
+  .stats small { display: none; }
+  .brand { margin-bottom: 14px; }
+  .story { margin-bottom: 16px; }
+  .card p { display: none; }
+  #s-front:has(#dare:not([hidden])) .legend { display: none; }
+  #s-over .foot { flex-direction: row; align-items: center; }
+  .coffee { font-size: 0; }
+  .coffee a { font-size: 16px; }
 }
 /* Thumbs cover the lower half of an upright screen, so the instruments go up under the distance. */
 @media (orientation: portrait) {
@@ -489,12 +500,12 @@ dialog img { display: block; width: 100%; height: auto; -webkit-user-select: aut
 @media (orientation: portrait) { :root { --card-b: 47vh; } }
 @media (max-width: 560px) and (max-height: 720px) and (orientation: portrait) { :root { --dist: 50px; --card-b: 53vh; } }
 @media (max-width: 560px) and (orientation: portrait) { .score.long { font-size: calc(var(--score) * .79); } .score.longest { font-size: calc(var(--score) * .67); } }
-@media (max-width: 370px) { #touch { --k: .87px; } }
+@media (max-width: 370px) { #touch { --k: .87px; } .top-right span { font-size: 0; } }
 
 /* ---- phones held sideways ---- */
 
 @media (max-height: 520px) and (orientation: landscape) {
-  :root { --dist: 46px; --score: 108px; --gauge: 240px; --hint-b: calc(var(--b) + 84px); --card-b: calc(var(--b) + 116px); --say-t: calc(var(--t) + var(--dist) + 40px); }
+  :root { --dist: 46px; --score: min(108px, 27vh); --gauge: 240px; --hint-b: calc(var(--b) + 84px); --card-b: calc(var(--b) + 116px); --say-t: calc(var(--t) + var(--dist) + 40px); }
   body { font-size: 16px; }
   [data-screen=over] .shade::before { background: linear-gradient(to top, rgba(var(--dark), .92), rgba(var(--dark), .42)); }
 

@@ -123,14 +123,14 @@ export class UI {
     document.documentElement.style.removeProperty('--accent');      // back to the colour of the game itself
     delete this.root.dataset.sector;
     setText($('daily-n'), '#' + dailyNumber(day));
-    $('best-box').hidden = !(best > 0); setText($('t-best'), metres(best) + ' m');
+    $('best-box').hidden = !(best > 0) || fastest > 0; setText($('t-best'), metres(best) + ' m');     // once out, only the time counts
     $('today-box').hidden = !(dailyBest > 0); setText($('t-today'), metres(dailyBest) + ' m');
     $('dare').hidden = $('b-dare').hidden = !challenge;
     $('fast-box').hidden = !(fastest > 0); setText($('t-fast'), clock(fastest));
     if (challenge) {
       const t = challenge.time;
       setText($('dare-a'), t ? 'Someone got out on this course in' : 'Someone got');
-      setText($('dare-dist'), t ? clock(t) : metres(challenge.dist) + ' m');
+      setText($('dare-dist'), t ? clock(t) + '.' : metres(challenge.dist) + ' m');
       setText($('dare-b'), t ? 'Beat that.' : 'on this course. Beat it.');
     }
     // Only one button leads: with a challenge, that is the challenge.
@@ -163,7 +163,8 @@ export class UI {
       else if (rival && !theirs) lines.push(`${metres(rival - dist)} m short of the challenge`);
       lines.push(`${metres(ESCAPE - dist)} m from open space`);
     }
-    this._rich($('o-verdict'), lines.join('\u2003'));
+    $('o-verdict').replaceChildren(...lines.map((text) => { const el = document.createElement('span'); this._rich(el, text); return el; }));
+    const said = lines.join('. ').replaceAll('**', '');
 
     $('b-post').href = xIntent(r);
     this._label($('b-copy'), null); this._label($('b-save'), null);
@@ -171,7 +172,7 @@ export class UI {
     this._setAccent(sectorByTitle(r.sectorTitle));
     this._fresh = true;
     if (this.screen === 'over') this._playResult();
-    $('live').textContent = out ? `You escaped the Arc in ${clock(r.time)}. ${$('o-verdict').textContent}` : `${ending(r)} after ${metres(dist)} metres. ${$('o-verdict').textContent}`;
+    $('live').textContent = out ? `You escaped the Arc in ${clock(r.time)}. ${said}` : `${ending(r)} after ${metres(dist)} metres. ${said}`;
   }
 
   // For a browser or a machine that cannot run the game.
@@ -377,6 +378,7 @@ export class UI {
   // ---- inside ----
 
   _focusScreen() {
+    if (self !== top && navigator.userActivation?.hasBeenActive === false) return;      // a frame may not take the focus by itself
     const s = this.root.querySelector('.screen.on');
     s.tabIndex = -1; s.focus({ preventScroll: true });
   }
@@ -573,7 +575,7 @@ export class UI {
     const label = $('track-label'), end = $('track-end'), xe = gate ? X(ESCAPE) : w - 16;
     end.classList.toggle('on-line', gate);
     end.hidden = labelled && xe - X(goal) < 190;
-    end.style.transform = `translate(${xe.toFixed(1)}px, ${(Y(xe) - (gate ? 26 : 18)).toFixed(1)}px)`;
+    end.style.transform = `translate(${(gate ? Math.min(xe, w - 52) : xe).toFixed(1)}px, ${(Y(xe) - (gate ? 26 : 18)).toFixed(1)}px)`;
     label.hidden = !labelled;
     if (!labelled) return;
     const x = X(goal);
