@@ -23,7 +23,7 @@ const CATCH = { early: 0.95, late: 0.5, reach: 2.2, pull: 16, roll: 0.42 };     
 const NEAR = LANE / 2 + WHOOSH.near + 2;   // a lane keeps to itself: whoever is further from its middle meets nothing of it
 const ASIDE = 34;                       // metres to either side in which an opening of a bulkhead has to do with the ship
 const LINE = 0.6;                       // seconds: how far its present course is followed to tell where the ship is going
-const DEARER = 0.5;                     // each shield takes this much more charge than the one before
+const DEARER = 0.35;                    // each shield takes this much more charge than the one before
 const GRACE = { out: 0.3, look: 0.6, most: 2.6 };   // seconds, see immunity()
 
 export class Sim {
@@ -36,7 +36,7 @@ export class Sim {
     // rollTo: the roll the ship is turning to. Collisions use roll; bank is only for show.
     this.ship = { s, x: lane * LANE, y: 0, vx: 0, vy: 0, roll: 0, rollVel: 0, rollTo: 0, bank: 0, speed: speedAt(s), cruise: speedAt(s), boost: 0, invuln: 0 };
     this.fuel = 1; this.boosting = false; this.dry = false;      // dry: ran out while the button was down
-    this.flare = { sector: -1, from: Infinity, to: 0 }; this.flaring = false;       // see closing()
+    this.flare = { sector: -1, from: 0, to: 0, end: 0 }; this.flaring = false;       // see closing()
     this.lead = BLAST.lead; this.danger = 0; this.hot = false; this.escaped = false;
     this.arc = 0; this.shield = false; this.shields = 0;
     this.cmd = { ...NO_INPUT };
@@ -376,14 +376,15 @@ export class Sim {
   // course is the same chase for everyone.
   closing(s) {
     const d = difficultyAt(s), n = this.course.sectorAt(s), { flare } = this, F = BLAST.flare;
-    if (flare.sector !== n) {
+    if (flare.sector !== n && s >= flare.end) {
       const r = new Rng(hashSeed(`${this.course.seed}/fire/${n}`)), v = speedAt((n + 1) * SECTOR_LEN), on = n === 0 || r.chance(F.chance);
-      flare.sector = n; flare.from = on && n < LAST ? (n + 1) * SECTOR_LEN - v * r.range(...F.before) : Infinity; flare.to = flare.from + v * F.last;
+      flare.sector = n; flare.from = on && n < LAST ? (n + 1) * SECTOR_LEN - v * r.range(...F.before) : ESCAPE; flare.to = flare.from + v * F.last; flare.end = on ? flare.to + v * F.last : 0;
     }
-    const on = s >= flare.from && s < flare.to;
+    const on = s >= flare.from && s < flare.to, pace = BLAST.close[0] + (BLAST.close[1] - BLAST.close[0]) * d ** 7;
     if (on && !this.flaring) this.events.push({ type: 'flare' });
     this.flaring = on;
-    return BLAST.close[0] + (BLAST.close[1] - BLAST.close[0]) * d ** 7 + (on ? F.pull * Math.max(0, this.lead - F.to[0] - (F.to[1] - F.to[0]) * d) : 0);
+    if (on) return pace + F.pull * Math.max(0, this.lead - F.to[0] - (F.to[1] - F.to[0]) * d);
+    return s >= flare.to && s < flare.end ? pace - F.ebb : pace;
   }
 
   // How long a broken shield protects. In a row of walls each hides the next, so one that comes right after

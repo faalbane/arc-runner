@@ -149,7 +149,7 @@ export class Pilot {
     }
     // Is this a moment to push the button?
     const { sim } = this, some = this.open ? 0.03 : 0.35, burns = sim.danger > 0.1, fear = this.boost === 'fear' || burns;
-    this.open = this.boost === 'always' ? true : this.boost === 'never' ? false : (easy || fear && this.open) && sim.fuel > some && (this.boost !== 'fear' || sim.danger > 0) && (this.open || this.rng.chance(burns ? 0.6 : this.nerve));
+    this.open = this.boost === 'always' ? true : this.boost === 'never' ? false : (easy || fear && this.open || burns && this.rng.chance(0.3)) && sim.fuel > some && (this.boost !== 'fear' || sim.danger > 0) && (this.open || this.rng.chance(burns ? 0.6 : this.nerve));
   }
 
   // The two ends of the piece of route that the ship is on `sec` seconds from now.

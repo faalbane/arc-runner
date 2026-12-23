@@ -31,7 +31,7 @@ const PATH_LOAD = 0.45;             // share of the ship's sideways speed the go
 const SHIP_R = Math.hypot(SHIP.hw, SHIP.hh);
 
 // 0 at the start, towards 1 with distance. Speed keeps rising too, so laps never repeat in feel.
-export const difficultyAt = (s) => 1 - Math.exp(-Math.max(0, s) / 14000);
+export const difficultyAt = (s) => 1 - Math.exp(-Math.max(0, s) / 13000);
 // Least gap between the golden path's ship box and any obstacle.
 export const marginAt = (s) => lerp(0.55, 0.28, difficultyAt(s));
 
@@ -485,7 +485,7 @@ const shapes = (b, round) => ({
 function pillars(b) {
   const { rng, looks, info } = b, round = looks.round && rng.chance(0.7), slab = !round && rng.chance(0.4);
   slalom(b, {
-    axis: 'x', rows: b.easy ? 4 : rng.int(5, 7), beat: b.easy ? 1.5 : b.between(1.1, 0.92) * b.pace, step: b.easy ? [6.2, 7.4] : undefined,
+    axis: 'x', rows: b.easy ? 4 : rng.int(5, 7), beat: b.easy ? 1.5 : b.between(1.1, 0.95) * b.pace, step: b.easy ? [6.2, 7.4] : undefined,
     narrow: b.easy ? 0 : b.between(0.3, 0.45), must: !b.easy && info.def.id === 'spine',
     swap: b.d > 0.5 && rng.chance(0.35),
     hs: () => slab ? rng.range(3, 5) : rng.range(1.6, 3), slim: b.between(2.36, 1.9), wide: [3.6, 4.6], gap: b.easy ? [9.6, 11] : [6.2, 8],
@@ -496,7 +496,7 @@ function pillars(b) {
 function beams(b) {
   const { rng, looks } = b;
   slalom(b, {
-    axis: 'y', rows: b.easy ? 4 : rng.int(5, 6), beat: b.easy ? 1.5 : b.between(1.1, 0.92) * b.pace,
+    axis: 'y', rows: b.easy ? 4 : rng.int(5, 6), beat: b.easy ? 1.5 : b.between(1.1, 0.95) * b.pace,
     narrow: b.easy ? 0 : b.between(0.25, 0.4), swap: !b.easy && b.d > 0.15 && rng.chance(0.45), miss: 0.3,
     hs: () => rng.range(1.2, 2.6), slim: b.between(2.36, 1.75), wide: [3.4, 4.4], gap: [6.8, 8.6],
     ...shapes(b, looks.round && rng.chance(0.4)),
@@ -778,7 +778,7 @@ function pistons(b) {
 
 // Threads of light: loose ladders strung between posts, barred windows that fit at one roll only, and wheels of light that turn.
 function lasers(b) {
-  const { rng, d, easy } = b, n = easy ? 4 : rng.int(5, 7), beat = easy ? 1.5 : b.between(1.08, 0.92) * b.pace;
+  const { rng, d, easy } = b, n = easy ? 4 : rng.int(5, 7), beat = easy ? 1.5 : b.between(1.08, 1) * b.pace;
   b.turn(0, b.front);
   const line = (s, x, y, half, rot, motion = null) => b.prim(s, x, y, 0.06, half, 0.06, 'laser', { rot, shape: 'cylX', motion });
   const rows = [];
