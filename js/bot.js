@@ -1,6 +1,6 @@
 // A pilot that flies the golden path through the same controls a person has. It is the title screen demo,
 // and the proof that every course can be flown. Pure: Node and browser.
-import { STEER, ROLL } from './config.js';
+import { STEER, ROLL, BLAST } from './config.js';
 import { rollDiff } from './collide.js';
 import { POINT_LEAD } from './sim.js';
 
@@ -27,5 +27,8 @@ export function botInput(sim, out = makeInput()) {
   const diff = Math.round(rollDiff(a.roll, ship.rollTo) / ROLL.detent);
   out.flip = Math.abs(diff) === 2; out.tapL = diff === 1; out.tapR = diff === -1;
   out.rollHold = 0; out.ax = out.ay = 0;
+  // Boost to get away from the fire, and also for the joy of it whenever the tank is full.
+  const near = sim.lead < 0.8 * BLAST.most;
+  out.boost = sim.boosting ? sim.fuel > 0.04 && (sim.immortal || sim.lead < 0.98 * BLAST.most) : sim.fuel > (near ? 0.3 : 0.97);
   return out;
 }

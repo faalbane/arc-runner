@@ -8,7 +8,8 @@ const Q = ROLL.detent, UP = Math.PI / 2;
 const SUB = 1 / 240;
 const OMEGA = 4.5 / ROLL.snapTime;      // critically damped: a turn is 93% done after snapTime, and never overshoots
 export const POINT_LEAD = 0.03;         // seconds: steering looks this far along its own motion, which stops the swim
-const EDGE = 6;                         // how softly the ship is held inside BOUNDS
+const EDGE = 10;                        // how softly the ship is held inside BOUNDS
+const SCRAPE = 0.12;                    // seconds between two events of scraping along a side wall
 const CELL_REACH = 1.6;                 // pickup distance from the hull
 const WHOOSH = { near: 9, wait: 0.05 };
 const PERFECT = { roll: 6 * Math.PI / 180, offset: 0.22 };
@@ -16,6 +17,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const num = (v, d) => (Number.isFinite(v) ? v : d);
 const NO_INPUT = { mode: 'stick', px: 0, py: 0, ax: 0, ay: 0, rollHold: 0, tapL: false, tapR: false, flip: false, boost: false };
 const MILES = [10000, 25000, 50000, 75000, 90000, 98800];
+const CATCH = { early: 0.95, late: 0.5, reach: 2.2, pull: 16, roll: 0.42 };       // aim assist, see guide()
 const ASIDE = 30;                       // metres to either side in which a gate of another lane still counts
 const DEARER = 0.5;                     // each shield takes this much more charge than the one before
 const GRACE = { out: 0.3, look: 0.6, most: 2.6 };   // seconds, see immunity()
@@ -30,13 +32,13 @@ export class Sim {
     // rollTo: the roll the ship is turning to. Collisions use roll; bank is only for show.
     this.ship = { s, x: lane * LANE, y: 0, vx: 0, vy: 0, roll: 0, rollVel: 0, rollTo: 0, bank: 0, speed: speedAt(s), cruise: speedAt(s), boost: 0, invuln: 0 };
     this.fuel = 1; this.boosting = false; this.dry = false;      // dry: ran out while the button was down
-    this.lead = BLAST.lead; this.danger = 0; this.escaped = false;
+    this.lead = BLAST.lead; this.danger = 0; this.hot = false; this.escaped = false;
     this.arc = 0; this.shield = false; this.shields = 0;
     this.cmd = { ...NO_INPUT };
     this.stats = { dist: s, threads: 0, perfects: 0, grazes: 0, cells: 0, topSpeed: speedAt(s), streak: 0, bestStreak: 0 };
     this.nextGate = null; this.align = 0;
     this.events = [];
-    this.wantX = 0; this.spinning = false; this.flipDir = 1; this.sector = startSector; this.quiet = 0; this.wreck = 0;
+    this.wantX = 0; this.spinning = false; this.flipDir = 1; this.sector = startSector; this.quiet = 0; this.wreck = 0; this.pressed = false; this.scraped = 0;
     this.near = [];                     // prims the ship can meet during this step
     this.contact = { nx: 0, ny: 0, px: 0, py: 0 };
     this.course.extend(s + VIEW_AHEAD + 300);
@@ -54,7 +56,7 @@ export class Sim {
     course.prune(ship.s - VIEW_BEHIND - 40);
     input = this.tidy(input);
     this.taps(input);
-    this.gather(ship.s, ship.s + ship.speed * dt * 1.05 + 1);
+    this.gather(ship.s, ship.s + speedAt(ship.s) * (1 + BOOST.gain) * dt * 1.05 + 1);
 
     this.quiet -= dt;
     this.rush = null;
@@ -63,7 +65,7 @@ export class Sim {
     if (this.rush) { events.push(this.rush); this.quiet = WHOOSH.wait; }
 
     if (!this.alive) return;
-    this.chase(dt);
+    this.chase();
     if (!this.alive) return;
     this.findGate();
     stats.dist = ship.s;
@@ -72,18 +74,18 @@ export class Sim {
     if (sector !== this.sector) { this.sector = sector; events.push({ type: 'sector', n: sector }); }
   }
 
-  // The fire comes on at a little more than cruising speed. Only boost wins ground back.
-  chase(dt) {
+  // The fire comes on at a little more than cruising speed; only boost wins ground back. The race itself is run in
+  // advance(), here is what comes of it.
+  chase() {
     const { ship, stats, events } = this;
     if (!this.escaped) {
-      const close = BLAST.close[0] + (BLAST.close[1] - BLAST.close[0]) * difficultyAt(ship.s);
-      this.lead = Math.min(BLAST.most, this.lead + (ship.speed - ship.cruise - close) * dt);
-      if (this.immortal) this.lead = BLAST.most;
-      const was = this.danger;
+      this.lead = this.immortal ? BLAST.most : Math.min(BLAST.most, this.lead);
       this.danger = clamp(1 - this.lead / BLAST.near, 0, 1);
-      if ((was > 0) !== (this.danger > 0)) events.push({ type: 'danger', on: this.danger > 0 });
-      if (this.lead <= 0) { this.die({ type: 'crash', x: ship.x, y: ship.y, nx: 0, ny: 0, look: 'blast' }); return; }
+      // A little slack, so that a ship right at the edge of the glow does not ring the alarm over and over.
+      const hot = this.lead < BLAST.near * (this.hot ? 1.15 : 1);
+      if (hot !== this.hot) events.push({ type: 'danger', on: this.hot = hot });
       if (ship.s >= ESCAPE) { this.escaped = true; this.danger = 0; events.push({ type: 'escape' }); }
+      else if (this.lead <= 0) { this.die({ type: 'crash', x: ship.x, y: ship.y, nx: 0, ny: 0, look: 'blast' }); return; }
     }
     for (const m of MILES) if (stats.dist < m && ship.s >= m) events.push({ type: 'milestone', dist: m });
   }
@@ -138,6 +140,8 @@ export class Sim {
   burn(h, on) {
     const { ship, events } = this, was = this.boosting;
     if (!on) this.dry = false;
+    else if (!this.pressed && this.fuel <= BOOST.least) events.push({ type: 'empty' });      // pressed, and nothing there
+    this.pressed = on;
     this.boosting = on && !this.dry && this.fuel > (was ? 0 : BOOST.least);
     if (this.boosting) {
       this.fuel -= BOOST.burn * h;
@@ -173,10 +177,9 @@ export class Sim {
     } else { wx = input.ax * max; wy = input.ay * max; }
     const len = Math.hypot(wx, wy);
     if (len > max) { wx *= max / len; wy *= max / len; }
-    if (this.assist) {
-      const g = this.nextGate;
-      const pull = g === null ? 0 : this.assistPull(g);
-      if (pull !== 0) { wx -= Math.sin(g.rot) * pull; wy += Math.cos(g.rot) * pull; }
+    if (this.assist && this.nextGate !== null) {
+      const g = this.nextGate, c = Math.cos(g.rot), s = Math.sin(g.rot), w = wy * c - wx * s, add = this.guide(g, w, input.mode === 'point') - w;
+      wx -= s * add; wy += c * add;
     }
     // Soft walls: the outward speed fades to nothing at the bounds.
     wx = clamp(wx, -EDGE * (BOUNDS.x + ship.x), EDGE * (BOUNDS.x - ship.x));
@@ -184,18 +187,34 @@ export class Sim {
     const k = 1 - Math.exp(-h / STEER.tau);
     ship.vx += (wx - ship.vx) * k; ship.vy += (wy - ship.vy) * k;
     ship.x += ship.vx * h; ship.y += ship.vy * h;
+    // Up against a side wall the ship slides along it, and leaves it at the first touch the other way.
+    this.scraped -= h;
+    if (Math.abs(ship.x) > BOUNDS.x - 0.05) {
+      const side = Math.sign(ship.x);
+      if (input.mode === 'point' ? input.px * side > BOUNDS.x : input.ax * side > 0.05) {
+        if (this.scraped <= 0) { this.scraped = SCRAPE; this.events.push({ type: 'scrape', side, x: ship.x, y: ship.y }); }
+      }
+      if (Math.abs(ship.x) > BOUNDS.x) { ship.x = side * BOUNDS.x; if (ship.vx * side > 0) ship.vx = 0; }
+    }
+    if (Math.abs(ship.y) > BOUNDS.y) { ship.y = Math.sign(ship.y) * BOUNDS.y; if (ship.vy * ship.y > 0) ship.vy = 0; }
   }
 
-  // Aim assist: speed along the slot's thin axis, towards its centre. Only helps a pilot who already has
-  // the roll and is nearly in line; it cannot save a wrong angle. It lets go bit by bit as the run gets long.
-  assistPull(g) {
-    const { ship } = this;
-    if (g.from - ship.s > ship.speed * 0.35) return 0;
-    if (Math.abs(rollDiff(ship.roll, g.rot)) > 0.35) return 0;
+  // Aim assist. `w` is the speed the pilot wants across the slot's thin axis; returns the speed to fly instead.
+  // It looks at where that speed would take the ship. If the roll is right, or on its way there, and the ship would
+  // come out near the slot, it is led to the middle, more firmly the closer it gets. It cannot save a wrong angle,
+  // and it lets go bit by bit as the run gets long.
+  guide(g, w, point) {
+    const { ship } = this, d = difficultyAt(ship.s), look = CATCH.early + (CATCH.late - CATCH.early) * d;
+    const time = Math.max(0, g.from - SHIP.hl - ship.s) / ship.speed;
+    if (time > look || Math.abs(rollDiff(ship.rollTo, g.rot)) > CATCH.roll) return w;
     const dx = ship.x - g.x, dy = ship.y - g.y, c = Math.cos(g.rot), s = Math.sin(g.rot);
-    const along = dx * c + dy * s, off = dy * c - dx * s;
-    if (Math.abs(along) > g.halfLen || Math.abs(off) > g.halfGap + 0.9) return 0;
-    return clamp(-off * 6, -5, 5) * (1 - 0.8 * difficultyAt(ship.s));
+    const along = Math.abs(dx * c + dy * s) - g.halfLen, off = dy * c - dx * s;
+    if (along > 1.5) return w;
+    const miss = Math.abs(off + w * Math.min(time, point ? 1 / STEER.pointGain : 1)) / (g.halfGap + CATCH.reach * (1 - 0.7 * d));
+    if (miss >= 1) return w;
+    const to = clamp(-off / Math.max(time * 0.7, 0.12), -CATCH.pull, CATCH.pull);
+    const hold = (1 - miss * miss) * (1 - time / look) * (1 - 0.75 * d);
+    return w + (to - w) * hold;
   }
 
   // ------------------------------------------------------------------------------------ one sub-step
@@ -217,6 +236,7 @@ export class Sim {
     ship.cruise = speedAt(s0);
     ship.speed = ship.cruise * (1 + BOOST.gain * ship.boost);
     ship.s += ship.speed * h;
+    this.lead += (ship.speed - ship.cruise - this.closing(s0)) * h;
     const ds = ship.s - s0;
 
     // A light lean into the turn, gone by the time the wing has to fit through something.
@@ -338,6 +358,9 @@ export class Sim {
     this.events.push(ev);
   }
 
+  // How much faster than a cruising ship the fire is.
+  closing(s) { return BLAST.close[0] + (BLAST.close[1] - BLAST.close[0]) * difficultyAt(s) ** 4; }
+
   // How long a broken shield protects. In a row of walls each hides the next, so one that comes right after
   // the usual time is let through as well: the first wall that counts has always been in plain view first.
   immunity() {
@@ -345,6 +368,7 @@ export class Sim {
     let t = ARC.invuln;
     for (const p of course.patterns) for (const g of p.gates) {
       const at = (g.s - ship.s) / ship.speed;
+      if (Math.abs(g.x - ship.x) > ASIDE + 6) continue;
       if (g.kind === 'slit' && at > t && at < t + GRACE.look && at < GRACE.most) t = at + 0.05;
     }
     return t;

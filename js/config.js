@@ -37,11 +37,11 @@ export const ARC = { thread: 0.2, perfect: 0.34, graze: 0.07, invuln: 1.4, graze
 
 // Boost burns fuel. Fuel comes back slowly by itself, and at once from cells and threaded gaps.
 // gain: share of cruising speed added; up/down: seconds to build and fade; burn/regen: share of the tank per second.
-export const BOOST = { gain: 0.5, up: 0.16, down: 0.4, burn: 1 / 3, regen: 1 / 16, cell: 0.07, thread: 0.08, least: 0.08 };
+export const BOOST = { gain: 0.5, up: 0.16, down: 0.4, burn: 1 / 3, regen: 1 / 16, cell: 0.05, thread: 0.08, least: 0.08 };
 
-// The fire behind. It starts `lead` metres back and gains on a cruising ship by close[0] m/s, later close[1].
-// A lead over `most` is not banked. Under `near` metres it can be seen, felt and heard.
-export const BLAST = { lead: 460, most: 700, close: [4, 10], near: 260 };
+// The fire behind. It starts `lead` metres back and gains on a cruising ship, by close[0] m/s at first and nearly
+// close[1] in the end. A lead over `most` is not banked. Under `near` metres it can be seen, felt and heard.
+export const BLAST = { lead: 480, most: 520, close: [2.5, 28], near: 280 };
 
 export const SECTOR_LEN = 2500;                  // forty of them to the way out
 export const REBASE = 4096;   // render-space origin shift; every repeating length must divide this

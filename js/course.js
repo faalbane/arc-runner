@@ -32,7 +32,7 @@ const SHIP_R = Math.hypot(SHIP.hw, SHIP.hh);
 const DOOR = (HALF - PATH.x) / Math.SQRT2 - 0.1, HOLE = DOOR / Math.SQRT2 - 0.05;
 
 // 0 at the start, towards 1 with distance. Speed keeps rising too, so laps never repeat in feel.
-export const difficultyAt = (s) => 1 - Math.exp(-Math.max(0, s) / 18000);
+export const difficultyAt = (s) => 1 - Math.exp(-Math.max(0, s) / 10000);
 // Least gap between the golden path's ship box and any obstacle.
 export const marginAt = (s) => lerp(0.55, 0.28, difficultyAt(s));
 
@@ -146,7 +146,7 @@ class Builder {
     this.dropped = 0;                                // structural pieces lost to the margin (should stay 0)
     this.blocked = false;                            // ends with something that hid the view
     // Where the first obstacle's front may stand.
-    this.runUp = easy?.runUp ?? (lane.blocked ? 1.3 : lerp(1.15, 0.85, this.d));
+    this.runUp = bulk ? 1 : lane.blocked ? 1.3 : lerp(1.15, 0.85, this.d);
     this.front = Math.max(lo, s0 + this.m(this.runUp));
     this.free = s0;                                  // the ship has room to turn from here on
     this.path.add([{ s: s0, x: this.x, y: this.y }]);
@@ -610,10 +610,10 @@ function rotor(b) {
   const { rng, d } = b, n = rng.int(1, d > 0.45 ? 3 : 2), R = 26, RIM = 12;
   let s = b.front + b.m(0.35), spin = rng.sign();
   for (let i = 0; i < n; i++, spin = -spin) {
-    const hs = rng.range(1.2, 2);
+    const hs = rng.range(1.2, 2), T = hs * 1.6 + 0.5;                      // blades, and the housing around them
     if (i > 0) s += b.m(b.between(1.75, 1.2)) + 2 * hs;
     if (s + 8 > b.hi) break;
-    const time = (s - hs - b.free) / b.v - 0.12, reach = Math.min(12, b.reach(time));
+    const time = (s - T - b.free) / b.v - 0.12, reach = Math.min(12, b.reach(time));
     let count = rng.int(4, d > 0.48 ? 7 : d > 0.2 ? 6 : 5);
     // A tight wheel wants the wing in line with the wedge.
     const tight = count >= 6, r = tight ? rng.range(7, 8) : rng.range(9, 11), w = tight ? rng.range(1.2, 1.5) : rng.range(1.5, 2.4);
@@ -624,12 +624,12 @@ function rotor(b) {
       if (best === null || cost < best.cost) best = { to, phi, hx, hy, cost };
       if (cost === 0) break;
     }
-    const { to, phi } = best, from = b.free, rate = spin * b.between(0.6, 1.2) / b.v, room = HALF - R - 2.2;
+    const { to, phi } = best, from = b.free, rate = spin * b.between(0.6, 1.2) / b.v, room = HALF - R - 2.6;
     // The hub cannot leave the housing. Better a shorter way to it than a wheel in the wrong place.
     const hx = clamp(best.hx, -room, room), hy = best.hy;
     to.x = hx + Math.cos(phi) * r;
-    b.settle(s, hs, to.x, to.y);
-    b.turn(tight ? phi : 0, s - hs - SHIP.hl, from);
+    b.settle(s, T, to.x, to.y);
+    b.turn(tight ? phi : 0, s - T - SHIP.hl, from);
     const motion = () => ({ type: 'spin', rate, cx: hx, cy: hy });
     const blades = (m) => Array.from({ length: m }, (_, k) => {
       const a = phi + (2 * k + 1) * PI / m, mid = 1 + (R - 1) / 2;
@@ -644,7 +644,7 @@ function rotor(b) {
       b.put(b.prim(s, hx + Math.cos(a) * R, hy + Math.sin(a) * R, hs * 1.6, R * Math.tan(PI / RIM), 1.4, k % 3 ? 'rib' : 'hazard', { rot: a + UP, motion: motion() }), true);
     }
     // The housing: a tower to each side, and braces across the corners.
-    const edge = R + 1.9, T = hs * 1.6 + 0.5;
+    const edge = R + 1.9;
     b.put(b.slab(s, b.L, hx - edge, -TALL, TALL, T, b.looks.wall), true);
     b.put(b.slab(s, hx + edge, b.R, -TALL, TALL, T, b.looks.wall), true);
     for (const [kx, ky] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
@@ -837,10 +837,10 @@ function debris(b) {
 
 // `need`: the least time, in seconds, a pattern must have to run.
 const PATTERNS = {
-  blocks: { make: blocks, need: 2.6 }, pillars: { make: pillars, need: 2.6 }, beams: { make: beams, need: 2.6 },
-  slit: { make: slit, need: 0.15 }, corkscrew: { make: corkscrew, need: 3.6 }, knife: { make: knife, need: 1.75 },
-  rotor: { make: rotor, need: 0.7 }, iris: { make: iris, need: 0.15 }, pistons: { make: pistons, need: 2.6 },
-  lasers: { make: lasers, need: 2.6 }, debris: { make: debris, need: 2.4 }, monoliths: { make: monoliths, need: 3 },
+  blocks: { make: blocks, need: 2 }, pillars: { make: pillars, need: 2 }, beams: { make: beams, need: 2 },
+  slit: { make: slit, need: 0.15 }, corkscrew: { make: corkscrew, need: 3 }, knife: { make: knife, need: 1.75 },
+  rotor: { make: rotor, need: 0.7 }, iris: { make: iris, need: 0.15 }, pistons: { make: pistons, need: 2.2 },
+  lasers: { make: lasers, need: 2 }, debris: { make: debris, need: 2 }, monoliths: { make: monoliths, need: 2.4 },
 };
 export const PATTERN_TYPES = [...Object.keys(PATTERNS), 'bulkhead'];
 
@@ -927,7 +927,7 @@ export class Course {
       plan.push(a, b);
       return plan;
     }
-    const count = v < 125 && rng.chance(0.5) ? 3 : 2, lead = v * lerp(1.95, 1.35, d), after = v * 1.3;
+    const count = v < 125 && rng.chance(0.5) ? 3 : 2, lead = v * lerp(1.95, 1.2, d), after = v * 1.3;
     let used = 0;
     for (let i = 0; i < count; i++) {
       const walls = [wall()], b = { clear: 0, hop: 11, walls, depth: 2 * walls[0].hs, open: null };
@@ -981,11 +981,8 @@ export class Course {
     const w = { ...mix.w };
     if (lap > 0) for (const t of Object.keys(PATTERNS)) w[t] = (w[t] ?? 0) + 0.35;
     const list = Object.entries(w).filter(([t]) => fits(t) && t !== last);
-    if (list.length === 0) {
-      // Only the end of a stretch gets here. Slits fit anywhere, but three helpings in a row are too many.
-      if (lane.recent[0] !== 'slit' || lane.recent[1] !== 'slit') return fits('slit') ? 'slit' : null;
-      return fits('rotor') ? 'rotor' : null;
-    }
+    // At the end of a stretch little more than another wall would fit. Often it is better left open: room to boost.
+    if (list.length === 0 || room < 1.7 && rng.chance(0.55)) return null;
     // Side by side the lanes should look different.
     for (const l of this.lanes) if (Math.abs(l.k - lane.k) === 1) for (const e of list) if (e[0] === l.recent[0]) e[1] *= 0.15;
     for (const e of list) if (e[0] === lane.recent[1]) e[1] *= 0.5;
