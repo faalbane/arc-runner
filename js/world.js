@@ -292,7 +292,8 @@ export class World {
         for (let x = 18; x < WALL_X; x += 36) for (const e of [-x, x]) for (const y of [-20.6, 20.6]) this.light(m.own, e, y, m.s, 15, 0.16, 0.2, m.col, 5);
       }
       if (!on && m.own) { this.groups = this.groups.filter((g) => g !== m.own); this.drop(m.own); m.own = null; }
-      m.sign.visible = on; m.sign.position.set(Math.round(X / LANE) * LANE, 16, this.base - m.s); m.sign.updateMatrixWorld();
+      const k = Math.min(3.4, Math.max(1, (m.s - S) / 75));      // large enough to be read from afar
+      m.sign.visible = on; m.sign.scale.set(k, k, 1); m.sign.position.set(Math.round(X / LANE) * LANE, 11 + 5 * k, this.base - m.s); m.sign.updateMatrixWorld();
     }
   }
   handle(ev) {
