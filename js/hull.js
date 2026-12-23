@@ -5,7 +5,7 @@ import { arcMaterial, U } from './glsl.js';
 import { WALL_X } from './config.js';
 
 const STRIDE = 20;                       // floats a part takes: five texels, or five attributes
-const TEXELS = STRIDE / 4, PER_ROW = 128;
+const TEXELS = STRIDE / 4, PER_ROW = 128, MOVING = 16 * PER_ROW;      // the first rows are kept for parts that move
 export const RELIEF = 470;               // metres at which the relief of the walls begins to show
 
 // Box with chamfered edges. Vertices are stored as corner signs plus an inset, so bevels keep their width
@@ -114,6 +114,8 @@ const VERT = /* glsl */`
     vec3 h = iB.xyz, p, n = normal, t, b; vec2 uv; float edge = 1.;
     // Relief on the walls comes out of them as they come near, sooner straight ahead than to the side.
     if (iD.z >= 2.) h *= smoothstep(${RELIEF}., ${RELIEF - 110}., length((cameraPosition - iA.xyz).xz*vec2(1.7, 1.)));
+    // Wreckage outside the Breach has a bright planet behind it: there the haze that hides a beginning would be a dark patch from nowhere. So it grows.
+    if (iA.x < -${WALL_X + 56}.) h *= 1. - uSpace*smoothstep(.80, .97, length(cameraPosition - iA.xyz)/uFar);
     if (iA.w < -.5) {                         // small lights shrink away before they reach the camera
       float q = smoothstep(2., 8., cameraPosition.z - iA.z);
       #ifdef SHAPE_ARCH
@@ -295,7 +297,7 @@ const FORMS = {
   cyl: { lists: ['cyl0', 'cyl1', 'cyl2'], fine: (o, k) => k * Math.max(o.hx, o.hz) / 14, fair: (o, k) => k * Math.max(o.hx, o.hz) / 4 },
   rod: { lists: ['rod0', 'rod1', 'rod1'], fine: (o, k) => k * o.hx / 1.6 },
   rock: { lists: ['rock0', 'rock1', 'rock2'], fine: (o, k) => k * o.hx / 40, fair: (o, k) => k * o.hx / 14 },
-  arch: { lists: ['arch0', 'arch1', 'arch2'], fine: (o, k) => k * o.hx * o.len * o.len / 1600, fair: (o, k) => k * o.hx * o.len * o.len / 400 },
+  arch: { lists: ['arch0', 'arch1', 'arch2'], fine: (o, k) => k * o.hx * o.len * o.len / 1600, fair: (o, k) => (o.len > 6 ? 1e3 : k * o.hx * o.len * o.len / 400) },      // a full ring goes round a pickup, and everybody looks at those: it stays round
   truss: { lists: ['truss', 'truss', 'truss'] },
 };
 const NAMES = Object.keys(LISTS), CODE = Object.fromEntries(Object.keys(FORMS).map((f, i) => [f, i * 3]));
@@ -318,10 +320,11 @@ export class Parts {
     });
     this.clear();
   }
-  clear() { this.free = []; this.top = 0; this.spare = []; this.last = this.max; this.dropped = 0; this.count = 0; }
-  // What moves lives at the other end of the table: only a few rows of it have to be sent each frame.
+  clear() { this.free = []; this.top = MOVING; this.spare = []; this.movers = 0; this.dropped = 0; this.count = 0; }
+  // What moves lives in the first rows of the table: only a few of them have to be sent each frame, and Safari and Firefox
+  // copy everything that comes before a row together with it.
   add(form, o, moves = false) {
-    const list = moves ? this.spare : this.free, i = list.length ? list.pop() : this.top < this.last ? (moves ? --this.last : this.top++) : -1;
+    const list = moves ? this.spare : this.free, i = list.length ? list.pop() : moves && this.movers < MOVING ? this.movers++ : this.top < this.max ? this.top++ : -1;
     if (i < 0) { this.dropped++; return -1; }
     const { k } = this, f = FORMS[form], { hx, hy, hz } = o, light = o.layer < 0, r = form === 'arch' ? hx + hy : Math.hypot(hx, hy, hz);
     // In clear air it is drawn until it is a faint dot, or a hair however long. thin: of its three sizes the middle one
@@ -332,7 +335,7 @@ export class Parts {
     this.count++;
     return i;
   }
-  remove(i) { if (i < 0) return; this.count--; (i >= this.last ? this.spare : this.free).push(i); }
+  remove(i) { if (i < 0) return; this.count--; (i < MOVING ? this.spare : this.free).push(i); }
   touch(i) { this.dirty[(i / PER_ROW) | 0] = 1; this.any = true; }
   move(i, x, y, z) { const p = i * STRIDE, d = this.data; d[p] = x; d[p + 1] = y; d[p + 2] = z; this.touch(i); }
   turn(i, qx, qy, qz, qw) { const p = i * STRIDE + 8, d = this.data; d[p] = qx; d[p + 1] = qy; d[p + 2] = qz; d[p + 3] = qw; this.touch(i); }

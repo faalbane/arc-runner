@@ -128,7 +128,7 @@ function resume() { if (state !== 'pause') return; state = 'play'; input.enabled
 // ---- first flights: say what the controls do, only when it matters, only until it has been done ----------
 const hinted = {
   done: store.get('learnt', {}), runs: 0, arcAt: 0,         // done: how often each turn has carried the ship through a gap, in any run
-  reset() { this.runs = store.get('runs', 0); this.on = null; this.arcAt = 0; },
+  reset() { this.runs = store.get('runs', 0); this.on = this.at = null; this.arcAt = 0; },
   did(k) { this.done[k] = (this.done[k] || 0) + 1; store.set('learnt', this.done); },
   threaded(g) {
     const c = Math.abs(Math.sin(g.rot)), turned = Math.abs(rollDiff(sim.ship.roll, g.rot)) < 0.5;      // a wide gap can be passed without turning
@@ -140,13 +140,17 @@ const hinted = {
     const g = sim.nextGate, miss = g?.worth && (g.s - sim.ship.s) / sim.ship.speed < 3.4 ? Math.abs(rollDiff(sim.ship.rollTo, g.rot)) : 0, c = g ? Math.abs(Math.sin(g.rot)) : 0;
     const need = miss < 0.4 ? null : c > 0.9 ? 'flip' : c < 0.1 && miss > 1.2 ? 'level' : 'roll';
     if (sim.time < 4.5 && this.runs < 3) this.set('steer');
-    else if (!(this.done.boost > 1) && (sim.danger > 0.15 || (sim.time > 11 && sim.time < 17)) && sim.fuel > 0.3 && !sim.boosting) this.set('boost');
+    else if (!(this.done.boost > 1) && (sim.danger > 0.15 || (sim.time > 5 && sim.time < 10)) && sim.fuel > 0.3 && !sim.boosting) this.set('boost');      // by the clock it comes before the first walls: there the line has to say how to turn
     else if (need && !(this.done[need === 'roll' ? 'roll' : 'flip'] > 2)) this.set(need);
     else if (this.arcAt && clock > this.arcAt && clock < this.arcAt + 5) this.set('arc');
     else this.set(null);
   },
   boosted() { if (!(this.done.boost > 1)) this.did('boost'); },
-  set(k) { if (k === this.on) return; this.on = k; ui.hint(k); },
+  set(k) {
+    // The slots of one wall want different turns. One word for each wall, until the ship has turned: two in a row cannot be read.
+    if (/flip|roll|level/.test(k)) { const at = sim.nextGate.s + sim.ship.rollTo; if (at !== this.at) { this.at = at; this.word = k; } k = this.word; }
+    if (k === this.on) return; this.on = k; ui.hint(k);
+  },
 };
 
 // ---- events ----------------------------------------------------------------------------------------------

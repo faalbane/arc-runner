@@ -198,6 +198,13 @@ test('no second crash that nobody could have avoided', () => {
   assert.equal(ev.filter((t) => t === 'shieldBreak').length, 1);
   near(row.stats.dist, at[3] - 1 - SHIP.hl, 2, 'the first wall that counts was in plain view for a whole gap');
 
+  // The same with the boost let go of at the hit: slower from there on, the ship still gets through the wall it was promised.
+  const w = v * (1 + BOOST.gain), up = [0.9, 1.8, 2.9].map((t) => 1500 + t * w);
+  const slow = arena({ s: 1500, prims: [1500 + 10, ...up].map((s) => ({ s, x: 0, y: 0, hx: 90, hy: 90 })), gates: [1500 + 10, ...up].map((s) => ({ s, x: 20 })) });
+  slow.shield = true; slow.ship.boost = 1;
+  fly(slow, 8);
+  near(slow.stats.dist, up[2] - 1 - SHIP.hl, 2, 'dies at the wall after it, not at the one it was promised');
+
   // Without walls it lasts as long as it says.
   const one = arena({ prims: [{ s: 1100, x: 0, y: 0 }] });
   one.shield = true;
@@ -390,7 +397,7 @@ test('the way out: one escape, no more fire, and the ship flies on', () => {
   const sim = arena({ s: ESCAPE - 300 }); sim.lead = 60;
   const ev = types(fly(sim, 6));
   assert.equal(ev.filter((e) => e === 'escape').length, 1);
-  assert.ok(sim.escaped && sim.alive && sim.danger === 0 && sim.ship.s > ESCAPE + 800 && !ev.includes('crash'));
+  assert.ok(sim.escaped && sim.alive && sim.danger === 0 && sim.ship.s > ESCAPE + 800 && !ev.includes('crash') && !ev.includes('flare'));
   // Neck and neck: whoever is over the line is out.
   const close = arena({ s: ESCAPE - 1 }); close.lead = 0.01;
   close.step(1 / 60, input({})); assert.ok(close.escaped && close.alive);

@@ -436,7 +436,8 @@ dialog img { display: block; width: 100%; height: auto; -webkit-user-select: aut
 /* ---- phones held upright ---- */
 
 @media (max-width: 560px) and (orientation: portrait) {
-  :root { --dist: 60px; --score: min(25.5vw, 15vh); --gauge: 300px; --hint-b: calc(var(--b) + 232px); --card-b: calc(var(--b) + 282px); }
+  /* A hint stands above the thumb buttons, but on a low screen not so high that it covers the ways through. */
+  :root { --dist: 60px; --score: min(25.5vw, 15vh); --gauge: 300px; --hint-b: min(var(--b) + 232px, var(--vh) * .4); --card-b: calc(var(--b) + 282px); }
   [data-screen=title] .shade::before {
     background: linear-gradient(to top, rgba(var(--dark), .88), rgba(var(--dark), .52) 42%, transparent 80%), linear-gradient(rgba(var(--dark), .62), transparent 24%);
   }
@@ -497,7 +498,8 @@ dialog img { display: block; width: 100%; height: auto; -webkit-user-select: aut
   [data-device=touch].talking .lane0 { margin: 56px 0 0; }
 }
 
-@media (orientation: portrait) { :root { --card-b: 47vh; } }
+/* The name of a sector stays off the horizon: there the first ways through come in sight. */
+@media (orientation: portrait) { :root { --card-b: calc(var(--vh) * .52); } }
 @media (max-width: 560px) and (max-height: 720px) and (orientation: portrait) { :root { --dist: 50px; --card-b: 53vh; } }
 @media (max-width: 560px) and (orientation: portrait) { .score.long { font-size: calc(var(--score) * .79); } .score.longest { font-size: calc(var(--score) * .67); } }
 @media (max-width: 370px) { :root { --dist: 46px; } #touch { --k: .87px; } .top-right span { font-size: 0; } #track-end.on-line { display: none; } }

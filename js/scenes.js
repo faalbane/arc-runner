@@ -211,10 +211,12 @@ const SCENES = {
       }
       yield;
       b.box(x, roof + 4, s0 + 128, 13, 10, 127.6, Y.greeble, 40, { t: 0.7, bevel: 1 });
+      b.plain(x, floor - 4, s0 + 128, 6.5, 3, 128, Y.pipes, 24, { t: 0.5 });      // the floors of the bays end short of it
     },
     *wall(b) {
       const { m, x, s0, L } = b, floor = -64, roof = 108;
       rails(b, [x]); yield* wall(b, { y0: floor - 14, y1: 150, mix: [[Y.windows, 5], [Y.greeble, 2], [Y.panel, 2]], uvs: [80, 96] });
+      b.plain(m * (F + 12), floor - 4, s0 + 128, 22.5, 3, 128, Y.pipes, 24, { t: 0.5 });      // the floor goes on to the back of the wall's bays
       for (let i = 0; i < 2; i++) { const s = s0 + 64 + i * 128; b.box(m * (F + 8), 24, s, 8, 100, 9, Y.hazard, 40, { t: [0.75, 0.9], bevel: 1 }); b.light(m * (F + 0.4), 0, s - 9.2, 0.35, 18, 0.2, L, 4); b.box(m * (F - 26), roof - 30, s, 38, 4, 5, Y.greeble, 26, { rot: -m * 0.72, bevel: 0.8 }); }
       damage(b, [[m * 7, 44]]);
     },
@@ -336,7 +338,7 @@ const SCENES = {
       for (let i = 0; i < 2; i++) {
         const s = s0 + 64 * (i * 2 + 1) + r.range(-20, 20), y = -16, q = ALONG_X;
         b.put('cyl', m * (F + 9), y, s, 25, 8.6, 25, Y.rib, 22, { q, t: 0.9 }); b.put('cyl', m * (F + 7.2), y, s, 18, 7, 18, -4, 1, { q, tint: HOT, glow: 4 });
-        for (let j = 0; j < 6; j++) { const a = j / 6 * PI; b.plain(m * (F + 0.7), y, s, 0.5, 19, 0.7, Y.rib, 10, { q: qAxis(1, 0, 0, a), t: 0.35 }); }        // the grate over it
+        for (let j = 0; j < 6; j++) { const a = j / 6 * PI; b.plain(m * (F + 0.55), y, s, 0.5, 19, 0.7, Y.rib, 10, { q: qAxis(1, 0, 0, a), t: 0.35 }); }        // the grate over it, a hand in front
         b.shaft(m * (F + 1), y, s, -m * 90, 8, 0, 15, 34, HOT, 0.14);
         if (r.chance(0.7)) { b.molten(m * (F - 1.2), (floor - 24) / 2 - 6, s, 0.7, (-24 - floor) / 2 + 4, r.range(3, 6), 6); b.shaft(m * (F - 3), floor - 4, s, -m * 6, 44, 0, 9, 20, HOT, 0.25); }
       }
@@ -619,7 +621,7 @@ function* gateway(b, n) {
     yield;
   } else if (slot.kind === 'pier') for (const m of SIDES) {
     b.box(X, m * 47, at - 4, 13, 23, 34, Y.greeble, 40, { t: [0.7, 0.9], bevel: 2.4 }); b.box(X, m * 100, at - 4, 9, 34, 30, out ? Y.greeble : Y.windows, 60, { t: out ? 0.6 : 0.9, glow: out ? 0.3 : 3, bevel: 2 });
-    b.light(X, m * 23.8, at - 4, 11, 0.3, 32, col, 6); for (const e of SIDES) b.light(X + e * 13.3, m * 47, at - 36, 0.4, 21, 0.4, col, 8);
+    for (const e of SIDES) { b.light(X + e * 10.3, m * 23.8, at - 4, 0.4, 0.3, 32, col, 7); b.light(X + e * 13.3, m * 47, at - 36, 0.4, 21, 0.4, col, 8); }      // only its edges: whoever passes is right between the two
   } else if (slot.kind === 'wall') {
     const { m } = b;
     for (const [x, half, hs, layer, uv] of [[F + 3, 9, 26, Y.rib, 24], [F + (out ? 24 : 20), 13, 20, Y.greeble, 44], [F + (out ? 66 : 45), 32, 13, out ? Y.panel : Y.windows, 90], [F + (out ? 170 : 108), 80, 10, out ? Y.panel : Y.windows, 110]])

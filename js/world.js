@@ -77,7 +77,7 @@ export class World {
       }
       yield;
     }
-    for (const g of p.gates) this.addGate(e, g, p, k);
+    for (const g of p.gates) if (g.from === g.s) this.addGate(e, g, p, k);      // a crack has two, one for each end: its frame belongs to the first
     for (const c of p.cells) {
       const z = this.z(c.s), a = this.put(e, 'plain', { x: c.x, y: c.y, z, hx: 0.34, hy: 0.34, hz: 0.34, q: CELL, layer: -1, tint: ARC, glow: 5, seed: 1 });
       const b = this.put(e, 'arch', { x: c.x, y: c.y, z, hx: 0.95, hy: 0.035, hz: 0.035, layer: -1, tint: ARC, glow: 1.6, bevel: 0, len: Math.PI * 2, seed: 1 });
@@ -146,8 +146,8 @@ export class World {
     const bar = (u, v, hu, hv, f = 1) => { const i = this.light(own, g.x + u * c - v * s, g.y + u * s + v * c, front - 0.12, hu, hv, 0.14, tint, gain * f, g.rot, layer); if (i >= 0) bars.push({ i, gain: gain * f }); };
     const L = g.halfLen, H = g.halfGap;
     if (g.kind === 'gap') for (const m of [-1, 1]) bar(0, m * (H + w), Math.min(L, 22), w * 0.8, 0.6);      // one of a row: just its two edges
-    else {
-      // Where the wall ends beside it, or over or under it, there is no edge to light.
+    else if (g.bare !== 'all') {
+      // Where the wall ends beside it, or over or under it, there is no edge to light. In a wheel nothing but the blades stands around it.
       const { bare } = g; if (bare !== 'both') { if (bare !== 'up') bar(0, H + w, L + 2 * w, w); if (bare !== 'down') bar(0, -H - w, L + 2 * w, w); }
       for (const m of [-1, 1]) bar(m * (L + w), 0, w, H);
     }
@@ -293,7 +293,8 @@ export class World {
       }
       if (!on && m.own) { this.groups = this.groups.filter((g) => g !== m.own); this.drop(m.own); m.own = null; }
       const k = Math.min(3.4, Math.max(1, (m.s - S) / 75));      // large enough to be read from afar
-      m.sign.visible = on; m.sign.scale.set(k, k, 1); m.sign.position.set(Math.round(X / LANE) * LANE, 11 + 5 * k, this.base - m.s); m.sign.updateMatrixWorld();
+      const room = WALL_X - 13 * k;                             // it goes along with the ship, but not into the side wall
+      m.sign.visible = on; m.sign.scale.set(k, k, 1); m.sign.position.set(Math.max(-room, Math.min(room, X)), 20.6 + 3.25 * k, this.base - m.s); m.sign.updateMatrixWorld();      // it stands on the line
     }
   }
   handle(ev) {
@@ -320,6 +321,6 @@ function makeSign(label, dist, col) {
     fragment: 'uniform sampler2D uTex; uniform vec3 uCol; in vec2 vUv; in vec3 vP; void main(){ outColor = vec4(uCol*texture(uTex, vUv).a*3.4*(1.-arcFogAmt(vP)*.8), 0.); }' }));
   m.frustumCulled = false; m.renderOrder = 6; return m;
 }
-const frontOf = (p, s) => p.prims.reduce((f, q) => (q.gate && Math.abs(q.s - s) < q.hs + 1 ? Math.min(f, q.s - q.hs) : f), s - 1);      // the near face of the wall at s
+const frontOf = (p, s) => p.prims.reduce((f, q) => (q.gate && q.kind !== 'disc' && Math.abs(q.s - s) < q.hs + 1 ? Math.min(f, q.s - q.hs) : f), s - 1);      // the near face of the wall at s: the hub of a wheel stands out from it
 const at0 = (S) => sectorInfo(Math.min(LAST, Math.floor(S / SECTOR_LEN))).index;
 const smooth = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };

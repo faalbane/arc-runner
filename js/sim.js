@@ -45,6 +45,7 @@ export class Sim {
     this.through = null;                // the opening the ship went through last: the camera follows it there
     this.events = [];
     this.wantX = 0; this.spinning = false; this.flipDir = 1; this.sector = startSector; this.quiet = 0; this.wreck = 0; this.pressed = false; this.scraped = 0;
+    this.past = 0;                      // a broken shield protects at least up to here
     this.near = [];                     // prims the ship can meet during this step
     this.contact = { nx: 0, ny: 0, px: 0, py: 0 };
     this.course.extend(s + VIEW_AHEAD + 300);
@@ -283,8 +284,8 @@ export class Sim {
     }
 
     if (ship.invuln > 0) {
-      // Never hand the ship back while it is still inside something.
-      ship.invuln = Math.max(inside ? GRACE.out : 0, ship.invuln - h);
+      // Never hand the ship back while it is still inside something, or short of a wall that is let through.
+      ship.invuln = Math.max(inside || ship.s < this.past ? GRACE.out : 0, ship.invuln - h);
     }
     this.pass(s0, ship.s);
   }
@@ -378,7 +379,7 @@ export class Sim {
     const d = difficultyAt(s), n = this.course.sectorAt(s), { flare } = this, F = BLAST.flare;
     if (flare.sector !== n && s >= flare.end) {
       const r = new Rng(hashSeed(`${this.course.seed}/fire/${n}`)), v = speedAt((n + 1) * SECTOR_LEN), on = n === 0 || r.chance(F.chance);
-      flare.sector = n; flare.from = on && n < LAST ? (n + 1) * SECTOR_LEN - v * r.range(...F.before) : ESCAPE; flare.to = flare.from + v * F.last; flare.end = on ? flare.to + v * F.last : 0;
+      flare.sector = n; flare.from = on && n < LAST ? (n + 1) * SECTOR_LEN - v * r.range(...F.before) : Infinity; flare.to = flare.from + v * F.last; flare.end = on ? flare.to + v * F.last : 0;
     }
     const on = s >= flare.from && s < flare.to, pace = BLAST.close[0] + (BLAST.close[1] - BLAST.close[0]) * d ** 7;
     if (on && !this.flaring) this.events.push({ type: 'flare' });
@@ -389,13 +390,14 @@ export class Sim {
 
   // How long a broken shield protects. In a row of walls each hides the next, so one that comes right after
   // the usual time is let through as well: the first wall that counts has always been in plain view first.
+  // Which walls those are is settled at the hit, for the ship may be slower by the time it gets there: the boost ends.
   immunity() {
     const { ship, course } = this;
-    let t = ARC.invuln;
+    let t = ARC.invuln; this.past = 0;
     for (const p of course.patterns) for (const g of p.gates) {
       const at = (g.s - ship.s) / ship.speed;
-      if (Math.abs(g.x - ship.x) > ASIDE + 6) continue;
-      if (g.kind !== 'gap' && at > t && at < t + GRACE.look && at < GRACE.most) t = at + 0.05;
+      if (g.kind === 'gap' || Math.abs(g.x - ship.x) > ASIDE + 6 || at > Math.min(t + GRACE.look, GRACE.most)) continue;
+      t = Math.max(t, at + 0.05); this.past = Math.max(this.past, g.s);
     }
     return t;
   }
