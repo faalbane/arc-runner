@@ -570,7 +570,7 @@ function plumeGeometry() {
 }
 const PLUME_VERT = /* glsl */`
   in vec4 aTube; uniform float uThrust, uT, uCough;
-  out vec3 vN, vW; out float vT, vS, vL;
+  out vec3 vN, vW; out float vT, vS, vL; flat out vec3 vAxis;
   void main(){
     float hot = uBoost*uBoost*(3. - 2.*uBoost), wave = hash11(floor(uT*37.) + aTube.w*3.);
     float t = aTube.z, a = aTube.x, L = (mix(.9, 2.9, uThrust) + hot*(4.6 + .7*wave))*(1. - .85*uCough*step(.35, wave));
@@ -581,13 +581,13 @@ const PLUME_VERT = /* glsl */`
     half_ = mix(half_, vec2(length(half_)*.55), t*.6);
     vec3 p = vec3(e*half_, ${(NOZZLE_Z - 0.16).toFixed(2)} + t*L);
     p.x += ${NACELLE_X.toFixed(2)}*aTube.w;
-    vT = t; vS = aTube.w;
+    vT = t; vS = aTube.w; vAxis = normalize(mat3(modelMatrix)*vec3(0.,0.,1.));
     vN = mat3(modelMatrix)*normalize(vec3(e/half_, .0));
     vec4 w = modelMatrix*vec4(p, 1.); vW = w.xyz;
     gl_Position = projectionMatrix*viewMatrix*vec4(arcBend(w.xyz), 1.);
   }`;
 const PLUME_FRAG = /* glsl */`
-  in vec3 vN, vW; in float vT, vS, vL; uniform float uThrust, uT, uGlow, uCough;
+  in vec3 vN, vW; in float vT, vS, vL; flat in vec3 vAxis; uniform float uThrust, uT, uGlow, uCough;
   float n1(float x){ float i = floor(x), f = fract(x); f = f*f*(3.-2.*f); return mix(hash11(i), hash11(i+1.), f); }
   void main(){
     vec3 V = normalize(cameraPosition - vW);
@@ -602,7 +602,8 @@ const PLUME_FRAG = /* glsl */`
       float lick = n1(z*1.7 - uT*38. + vS*5.)*.6 + n1(z*4.1 - uT*61.)*.4, tail = pow(max(1. - vT, 0.), .85);
       float cone = pow(max(.5 + .5*cos(z*5.2 - .5), 0.), 9.)*smoothstep(.75, .05, vT);
       vec3 burn = mix(vec3(2.6,.62,.12), vec3(3.6,2.3,1.15), smoothstep(.75, .15, vT)); burn = mix(burn, vec3(3.6,4.2,5.6), smoothstep(.32, .0, vT));
-      vec3 b = burn*(thick*.8 + .06)*tail*(.45 + .8*lick) + vec3(2.6,3.2,4.6)*cone*pow(k, 3.);
+      vec3 P = V - vAxis*dot(V, vAxis); float across = max(length(P), .3); k = abs(dot(normalize(vN), P/across)); thick = k*k/across;    // looking along the flame there is more of it
+      vec3 b = burn*(thick*.62 + .05)*tail*(.45 + .8*lick) + vec3(2.6,3.2,4.6)*cone*pow(k, 3.);
       c = mix(c, b, hot);
     }
     outColor = vec4(c*uGlow*mix(.55, 1.25, uThrust)*(1. - .7*uCough), 0.);

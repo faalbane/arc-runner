@@ -37,7 +37,7 @@ const AIR = /* glsl */`
     vec3 q = uCoreP - cameraPosition; float m = dot(q, v), h = sqrt(max(dot(q, q) - m*m, uCoreR*uCoreR));
     vec3 c = uCoreC*uGlow*(atan((d - m)/h) + atan(m/h))/h;
     float a = max((cameraPosition.y - uFlame.x)/uFlame.y, 0.), b = max((w.y - uFlame.x)/uFlame.y, 0.), k = b - a;
-    return c + uFlameC*d*.0016*(abs(k) < .01 ? exp(-a) : (exp(-a) - exp(-b))/k);
+    return c + uFlameC*d*.0010*(abs(k) < .01 ? exp(-a) : (exp(-a) - exp(-b))/k);
   }
   vec3 air(vec3 c, vec3 w){ float f = exp(-length(w - cameraPosition)*uAirD); return c*f + uAirC*(1.-f) + airLight(w); }
   float h3(vec3 p){ p = fract(p*vec3(.1031,.1030,.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y)*p.z); }
@@ -100,8 +100,10 @@ const SET_FRAG = /* glsl */`
     vec3 col = arcShade(vW, N, V, alb, rough, metal, ao);
     vec3 F0 = mix(vec3(.04), alb, metal), dif = alb*(1.-metal*.9), L = uCoreP - vW; float d2 = dot(L, L); L /= sqrt(d2);
     col += uCoreC*(30000./(d2 + 900.))*arcLobe(L, N, V, dif, F0, max(rough, .3))*mix(ao, 1., .3);
+    col += alb*ao*vec3(.55,.62,.72)*max(dot(N, V), 0.)*smoothstep(30., 4., dist);          // what is close must read
     float low = exp(-max(vW.y - uFlame.x, 0.)/uFlame.y);
     col += uFlameC*low*(alb*.9 + .05)*ao*(.35 + .9*max(-N.y, 0.) + .5*pow(max(1. - max(dot(N, V), 0.), 0.), 3.));
+    col += vec3(3.2,.95,.17)*uFire*(alb + .04)*ao*max(N.z*.85 + .15, 0.);                 // the fire that follows
     float w = (vW.y - uWave)/7.; col += (uCoreC*.35 + .3)*exp(-w*w)*(alb + .12)*ao;      // the shock front itself
     vec3 win = mix(mix(uLamp, vec3(.75,.92,1.1), .7)*uPower, vec3(1.6,.12,.03)*(.35 + .25*sin(uClock*7.2 - vW.y*.035)), hit);
     col += win*n0.a*n0.a*vC.a*(1. + min(dist, 900.)*.0022);
@@ -158,7 +160,7 @@ function buildShaft() {
   for (let k = 0; k < 18; k++) {
     const a = (k + 0.5) / 18 * TAU;
     for (let y = -418; y < top; y += 88) {
-      const c = y + 44; if (abs(c) < 70 && door(a, 0, 0.12)) { if (abs(c) < 20) continue; }
+      const c = y + 44; if (abs(c) < 40 && door(a, 0, 0.12)) continue;
       wall('box', a, R - 1, c, 2.6, 43.4, 5.2, { layer: LAYER.rib, uv: 18, tint: T(0.8, 1), bevel: 0.6 });
       for (const h of [-26, 18]) if (!door(a, c + h, 0.1)) lamp(a, R - 6.4, c + h, 0.18, r.range(5, 13), 0.15, COLD, 3.4);
     }
@@ -168,8 +170,8 @@ function buildShaft() {
     for (let j = 0; j < n; j++) { const rad = r.range(0.5, 2.4), [x, z] = at(a + j * 0.036, R - 7 - rad); K.put('cyl', { x, y: 140, z, hx: rad, hy: 560, hz: rad, layer: LAYER.pipes, uv: 16, tint: T(), seed: r.next() }); }
   }
   // Bridges and booms reach into the shaft: they are what rushes past
-  for (let k = 0; k < 19; k++) {
-    const y = -300 + k * 47 + r.range(-8, 8), a = k * 2.4 + r.range(-0.3, 0.3), D = r.range(62, 122), L = sqrt(R * R - D * D) + 4, [x, z] = at(a, D);
+  for (let k = 0; k < 17; k++) {
+    const y = -190 + k * 47 + r.range(-8, 8), a = k * 2.4 + r.range(-0.3, 0.3), D = r.range(62, 122), L = sqrt(R * R - D * D) + 4, [x, z] = at(a, D);
     if (abs(y) < 60) continue;
     K.put('box', { x, y, z, hx: L, hy: 1.5, hz: 2.6, q: facing(a), layer: LAYER.rib, uv: 14, tint: T(0.8, 1), seed: r.next(), bevel: 0.3 });
     K.put('plain', { x, y: y - 3.4, z, hx: L, hy: 0.5, hz: 0.5, q: facing(a), layer: LAYER.pipes, uv: 10, tint: T(), seed: r.next() });
@@ -179,7 +181,7 @@ function buildShaft() {
     const y = -345 + k * 38 + r.range(-10, 10), a = k * 2.05 + r.range(-0.3, 0.3), L = r.range(20, 40); if (door(a, y * 0.5, 0.3)) continue;
     wall('box', a, R + 4 - L, y, 2.4, 2.2, L, { layer: r.pick([LAYER.rib, LAYER.hazard]), uv: 18, bevel: 0.4 });
     wall('box', a, R + 2 - 2 * L, y - 2.5, 4.6, 4.2, 5, { layer: LAYER.greeble, uv: 16 }); lamp(a, R - 4 - 2 * L, y - 3, 2.6, 0.2, 0.2, k % 3 ? COLD : AMBER, 7);
-    const [x, z] = at(a, R + 8 - 2 * L); K.put('cyl', { x, y: y + 70, z, hx: 0.16, hy: 70, hz: 0.16, layer: LAYER.rib, uv: 6 });
+    const [x, z] = at(a, R + 8 - 2 * L); if (y > 40 || y < -160) K.put('cyl', { x, y: y + 70, z, hx: 0.16, hy: 70, hz: 0.16, layer: LAYER.rib, uv: 6 });
   }
   // The shell behind it all, open only at the door
   const shell = (y, h, o) => ring(y, R + 40, 2, h, { layer: LAYER.greeble, uv: 90, tint: [0.4, 0.4, 0.4], ...o });
@@ -209,7 +211,10 @@ function buildShaft() {
     put(m * (w + 1), 0, 26, 3.4, h, 3, { layer: LAYER.hazard, uv: 16 });                                  // the leaves, run back
     put(m * (w + 5), 0, deep, 4, h + 4, deep - 0.5, { layer: LAYER.rib, uv: 20 }); put(0, m * (h + 4), deep, w + 9, 4, deep - 0.5, { layer: LAYER.panel, uv: 34 });
     for (let k = -4; k <= 4; k++) K.lamp(k * 10, m * (h - 0.1), 12.6 + DOOR.z - SHAFT.z, 2.6, 0.12, 0.3, COLD, 5);
-    for (const z of [6, 16, 36]) { K.lamp(m * (w + 0.8), 0, z - SHAFT.z, 0.2, h * 0.8, 0.35, COLD, 4); K.lamp(0, m * (h - 0.2), z - SHAFT.z, w * 0.9, 0.12, 0.35, COLD, 4); }
+    for (const z of [5, 14, 23, 32, 41]) {                                                                // frames down the passage, a line of light on each
+      put(m * (w + 0.2), 0, z, 1.6, h + 1, 1.5, { layer: LAYER.rib, uv: 12, bevel: 0.4 }); put(0, m * (h + 0.2), z, w + 1, 1.6, 1.5, { layer: LAYER.rib, uv: 12, bevel: 0.4 });
+      K.lamp(m * (w - 1.5), 0, z - SHAFT.z, 0.12, h * 0.82, 0.3, COLD, 6); K.lamp(0, m * (h - 1.5), z - SHAFT.z, w * 0.9, 0.10, 0.3, COLD, 6);
+    }
     for (let k = 0; k < 5; k++) put(m * (w + 12), -26 + k * 13, DOOR.z + 13, 3.6, 2.6, 1.4, { layer: LAYER.greeble, uv: 10, bevel: 0.3 });
   }
   return K.flush();
@@ -222,23 +227,23 @@ const STAR_FRAG = /* glsl */`in vec3 vN, vW; uniform float uHot; ${AIR}
     vec3 n = normalize(vN), V = normalize(cameraPosition - vW); float t = uClock*(.35 + uRage);
     float a = fbm3(n*3.1 + vec3(0.,t*.6,t*.3)), b = fbm3(n*7. + a*2.6 - vec3(t,0.,t*.5)), veins = pow(1. - abs(b*2. - 1.), 5.), rim = pow(max(1. - dot(n, V), 0.), 2.);
     vec3 cold = mix(vec3(.16,.50,.95), vec3(2.4,3.3,4.0), smoothstep(.30, .72, a*.55 + b*.5)) + vec3(1.2,2.1,2.8)*veins + vec3(.5,1.3,2.4)*rim;
-    vec3 fury = mix(vec3(2.4,.30,.03), vec3(7.,3.6,1.2), smoothstep(.35, .68, a*.5 + b*.5)) + vec3(3.,1.2,.3)*veins;
+    vec3 fury = mix(vec3(1.3,.14,.012), vec3(4.2,1.7,.36), smoothstep(.34, .68, a*.5 + b*.5)) + vec3(2.4,.9,.18)*veins;
     outColor = vec4(min(mix(cold, fury, uRage)*uHot + airLight(vW)*.5, vec3(40.)), 1.);
   }`;
 function buildStar(u) {
   const o = new THREE.Group(), rings = [];
   o.add(glowing(new THREE.SphereGeometry(1, 48, 32), STAR_VERT, STAR_FRAG, { uniforms: u }));
-  for (const [R, ax] of [[45, [1, 0.2, 0]], [53, [0.3, 0.1, 1]], [62, [1, 0.3, 0.9]]]) {
+  for (const R of [45, 53, 62]) {
     const K = new Kit({ arch: 3, box: 8 });
     K.put('arch', { x: 0, y: 0, z: 0, hx: R, hy: 1.5, hz: 2.3, layer: LAYER.greeble, uv: 12, tint: [0.7, 0.7, 0.75], bevel: 0, len: TAU });
     K.put('arch', { x: 0, y: 0, z: 0, hx: R + 1.7, hy: 0.16, hz: 0.3, layer: -1, tint: COLD, glow: 5, edge: 0, bevel: 0.3, len: 4.4 });
     for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; K.put('box', { x: cos(a) * R, y: sin(a) * R, z: 0, hx: 3, hy: 4.4, hz: 3.4, rot: a, layer: LAYER.rib, uv: 9, bevel: 0.5, edge: 0.2 }); }
-    K.axis = new THREE.Vector3(...ax).normalize(); rings.push(K.flush()); o.add(K.object);
+    K.object.rotation.order = 'YXZ'; rings.push(K.flush()); o.add(K.object);
   }
   o.rings = rings; return o;
 }
 function buildBomb() {
-  const K = new Kit({ cyl: 8, box: 12, plain: 8 }), steel = [1.3, 1.3, 1.35];
+  const K = new Kit({ cyl: 8, box: 12, plain: 8 }), steel = [2.6, 2.6, 2.7];
   K.put('cyl', { x: 0, y: 0, z: 0, hx: 0.20, hy: 0.62, hz: 0.20, layer: LAYER.panel, uv: 2.2, tint: steel }); K.put('cyl', { x: 0, y: -0.70, z: 0, hx: 0.155, hy: 0.10, hz: 0.155, layer: LAYER.rib, uv: 1, tint: [0.4, 0.4, 0.4] });
   K.put('cyl', { x: 0, y: -0.83, z: 0, hx: 0.09, hy: 0.05, hz: 0.09, layer: LAYER.rib, uv: 1, tint: steel }); K.put('cyl', { x: 0, y: 0.72, z: 0, hx: 0.13, hy: 0.14, hz: 0.13, layer: LAYER.rib, uv: 1, tint: [0.5, 0.5, 0.5] });
   for (const y of [-0.42, 0.30]) K.put('cyl', { x: 0, y, z: 0, hx: 0.207, hy: 0.045, hz: 0.207, layer: LAYER.hazard, uv: 1.4, tint: [1.2, 1.2, 1.2] });
@@ -248,11 +253,11 @@ function buildBomb() {
 }
 
 // The fire that fills the shaft: one boiling surface. Soot rides on the bulges, and the light comes from the creases between.
-const BOIL_VERT = /* glsl */`in vec2 aDisc; out vec3 vW, vQ; out float vR; uniform float uLevel, uSwell; ${AIR}
+const BOIL_VERT = /* glsl */`in vec2 aDisc; out vec3 vW, vQ; out float vR; uniform float uLevel, uSwell, uChop; ${AIR}
   void main(){
-    float r = aDisc.x, a = aDisc.y; vec2 e = vec2(cos(a), sin(a))*r*188.; vR = r;
-    vQ = vec3(e.x, uLevel*.75, e.y)*.021; vQ.y -= uClock*.9; float n = fbm3(vQ), m = fbm3(vQ*2.3 + n*2.);
-    vec3 p = vec3(e.x, uLevel + uSwell*(1. - r*r) + (n - .5)*66. + (m - .5)*26., e.y);
+    float r = aDisc.x, a = aDisc.y; vec2 e = vec2(cos(a), sin(a))*r*149.; vR = r;
+    vQ = vec3(e.x, uLevel*.75, e.y)*.021; vQ.y -= uClock*.9; float n = fbm3(vQ), m = n3(vQ*2.3 + n*2.)*.6 + n3(vQ*4.9 + n*3.)*.4;
+    vec3 p = vec3(e.x, uLevel + uSwell*(1. - r*r) + ((n - .5)*70. + (m - .5)*30.)*uChop, e.y);
     vW = (modelMatrix*vec4(p, 1.)).xyz; gl_Position = projectionMatrix*viewMatrix*vec4(vW, 1.);
   }`;
 const BOIL_FRAG = /* glsl */`in vec3 vW, vQ; in float vR; uniform float uBright; ${AIR}
@@ -260,11 +265,11 @@ const BOIL_FRAG = /* glsl */`in vec3 vW, vQ; in float vR; uniform float uBright;
     float n = fbm3(vQ*2.1), m = fbm3(vQ*5.3 + n*2.2 + vec3(0.,-uClock*.8,0.)), f = fbm3(vQ*13. + m*3. - vec3(0.,uClock*1.6,0.));
     vec3 N = normalize(cross(dFdx(vW), dFdy(vW))); if (N.y < 0.) N = -N; float V = max(dot(N, normalize(cameraPosition - vW)), 0.);
     float crease = 1. - abs(m*2. - 1.), hot = smoothstep(.46, .92, crease*.55 + f*.42 + (1. - vR)*.18 + .12*(1. - V));
-    vec3 c = mix(vec3(.10,.018,.006), vec3(2.3,.36,.035), smoothstep(.0, .55, hot)); c = mix(c, vec3(6.2,2.9,.75), smoothstep(.45, 1., hot));
+    vec3 c = mix(vec3(.05,.010,.004), vec3(1.25,.17,.014), smoothstep(.0, .55, hot)); c = mix(c, vec3(4.2,1.65,.32), smoothstep(.50, 1., hot));
     c *= uBright*(.65 + .7*n); outColor = vec4(c*exp(-length(vW - cameraPosition)*uAirD) + airLight(vW)*.6, 1.);
   }`;
 function buildBoil(u) {
-  const R = 40, A = 84, v = [], f = [];
+  const R = 56, A = 132, v = [], f = [];
   for (let i = 0; i <= R; i++) for (let j = 0; j <= A; j++) v.push(i / R, j / A * TAU);
   for (let i = 0; i < R; i++) for (let j = 0; j < A; j++) { const a = i * (A + 1) + j, b = a + A + 1; f.push(a, b, a + 1, a + 1, b, b + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('aDisc', new THREE.Float32BufferAttribute(v, 2)); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(v.length / 2 * 3), 3)); g.setIndex(f);
@@ -286,7 +291,7 @@ export class Cinema {
     this.active = null;                     // null | 'intro' | 'outro'
     this.actor = null;                      // stands in for the sim while a scene runs: same shape, own `ship`
     this.t = 0;
-    this.u = { uStar: { value: 34 }, uHot: { value: 1 }, uLevel: { value: -600 }, uSwell: { value: 0 }, uBright: { value: 1 } };
+    this.u = { uStar: { value: 34 }, uHot: { value: 1 }, uLevel: { value: -600 }, uSwell: { value: 0 }, uBright: { value: 1 }, uChop: { value: 1 } };
     this.reactor = new THREE.Group(); this.reactor.position.z = SHAFT.z;
     this.shaft = buildShaft(); this.star = buildStar(this.u); this.star.position.y = SHAFT.core; this.boil = buildBoil(this.u); this.beams = new Shafts(24);
     this.reactor.add(this.shaft.object, this.star, this.boil);
@@ -339,62 +344,64 @@ export class Cinema {
     const u = this.u, Z = SHAFT.z, sc = this.scene, core = SHAFT.core, bomb = this.bomb.object, { pos, aim } = this;
     this.cue(0, 'dive'); this.say(0.75, 'drop'); this.cue(1.98, 'release'); this.cue(CUT.bomb, 'fall'); this.cue(CUT.hit, 'impact'); this.cue(CUT.flash + 0.6, 'alarm');
     this.say(CUT.flash + 0.42, 'hit'); this.say(6.3, 'out'); this.cue(CUT.ignite, 'ignite'); this.cue(CUT.launch, 'launch');
+    this.at(CUT.launch, 'light', () => this.fx.handle({ type: 'boost', on: true }, this.actor));
     const shot = t < CUT.fall ? 1 : t < CUT.bomb ? 2 : t < CUT.hit ? 3 : t < CUT.rise ? 4 : 5; if (shot !== this.shot) { this.shot = shot; this.cut = true; }
 
     // The state of the reactor
     const after = t - CUT.flash, rage = after > 0 ? 1 : 0, pull = clamp01((t - CUT.hit) / (CUT.flash - CUT.hit)), flash = after > 0 ? exp(-after * 5.5) : 0;
     S.uCoreP.value.set(0, core, Z); S.uRage.value = rage; S.uPower.value = after > 0 ? 0 : 1 - pull * pull * 0.97;
-    u.uStar.value = after > 0 ? 34 + 70 * (1 - exp(-after * 3)) : 34 * (1 - 0.86 * pull * pull); u.uHot.value = after > 0 ? 1 + 9 * flash : (1 - 0.6 * pull) + 6 * pull ** 8;
+    u.uStar.value = after > 0 ? 34 + 70 * (1 - exp(-after * 3)) : 34 * (1 - 0.86 * pull * pull); u.uHot.value = after > 0 ? 1 + 12 * flash : (1 - 0.6 * pull) + 6 * pull ** 8;
     S.uCoreR.value = max(20, u.uStar.value * 0.9);
     const hum = 1 + 0.05 * sin(t * 9), cc = S.uCoreC.value;
-    if (after > 0) cc.set(3.4, 1.35, 0.36).multiplyScalar(1.5 + 26 * flash); else cc.set(1.0, 1.9, 2.9).multiplyScalar(1.9 * hum * (1 - 0.93 * pull * pull));
+    if (after > 0) cc.set(3.4, mix(0.95, 3.0, flash), mix(0.16, 2.7, flash)).multiplyScalar(0.62 + 24 * flash); else cc.set(1.0, 1.9, 2.9).multiplyScalar(1.9 * hum * (1 - 0.93 * pull * pull));
     S.uWave.value = after > 0 ? core + after * 640 : -1e4; S.uTear.value = max(0, after) * 1.2;
     S.uAirC.value.set(mix(0.006, 0.05, rage), mix(0.013, 0.012, rage), mix(0.022, 0.008, rage)); S.uAirD.value = 0.0011; S.uGlow.value = 1.15;
-    const level = after > 0 ? track([[CUT.flash, core - 90], [CUT.rise, -330], [6.2, -175], [7.1, -66], [CUT.end, -8]], t) : -900;
-    this.boil.visible = after > 0; u.uLevel.value = level; u.uSwell.value = 34; u.uBright.value = 1 + 2 * flash;
-    S.uFlame.value.set(level, 62); S.uFlameC.value.set(2.6, 0.72, 0.13).multiplyScalar(after > 0 ? 1.2 : 0);
-    this.star.rings.forEach((K, i) => { K.object.quaternion.setFromAxisAngle(K.axis, 0.7 + i * 1.1 + t * (0.5 + 0.22 * i) * (rage ? 3 : 1)); K.object.visible = after < 0.5; });
+    const level = after > 0 ? track([[CUT.flash, core - 90], [CUT.rise, -330], [6.2, -175], [7.05, -66], [7.35, -30], [7.7, -21], [CUT.end, -19]], t) : -900;
+    this.boil.visible = after > 0; u.uLevel.value = level; u.uSwell.value = 34; u.uChop.value = 1 - 0.55 * span(t, 6.7, 7.4); u.uBright.value = 0.85 + 2 * flash;
+    S.uFlame.value.set(level, 62); S.uFlameC.value.set(2.6, 0.72, 0.13).multiplyScalar(after > 0 ? 1.2 - 0.55 * span(t, 6.2, 7.0) : 0);
+    this.star.rings.forEach((K, i) => { K.object.rotation.set(PI / 2 + 0.34 + 0.24 * i, 0.6 + i * 2.2 + t * (0.7 - 0.5 * i), t * 0.3); K.object.visible = after < 0.5; });
     this.star.visible = level < core + 40 || after < 0.6;
 
     sc.motes = 0.5; sc.heat = 0; sc.wind.set(0, 0, 0); this.fall = 0; this.air.k = 0; this.blur = 0; bomb.visible = shot > 1 && shot < 4; this.ship.setVisible(shot !== 3);
     let boost = 0;
     if (shot === 1) {                           // down the shaft; it falls past us, out of the dark behind
-      const y = 552 - 290 * t - 55 * t * t, cy = 470 - 30 * t - 105 * t * t;
-      this.place(9 - 3 * t, y, Z + 9 - 2 * t, -PI / 2, 0.5, 2.2 - 1.7 * t, 260, 0.55);
-      pos.set(-15 + 4 * t, cy, Z + 20 - 5 * t); aim.set(mix(12, 0, ease(t)), core, Z - 12); this.fall = -30 - 210 * t;
+      const y = 655 - 270 * t - 60 * t * t, cy = y + track([[0, -26], [0.30, 0], [0.45, 7.5], [0.9, 26], [CUT.fall, 74]], t);
+      pos.set(-15 + 4 * t, cy, Z + 20 - 5 * t); const away = ease((t - 0.25) / 1.6);
+      this.place(mix(pos.x + 2.6, 2, away), y, mix(pos.z - 3.0, Z + 2, away), -PI / 2, 0.5, 2.9 - 1.6 * t, 260, 0.6); aim.set(mix(26, 0, ease(t / 1.3)), core, Z - mix(26, 0, ease(t / 1.3))); this.fall = -200;
       this.frame(camera, pos, aim, 58, { up: this.up.set(sin(0.5 + t * 0.12), 0, -cos(0.5 + t * 0.12)), shake: 0.25 * exp(-(((t - 0.29) / 0.16) ** 2)) + 0.03 }); this.blur = 0.5;
     } else if (shot === 2) {                    // from below: the whole craft in the light of the core, the bomb under it
       const k = t - CUT.fall, y0 = 330 - 330 * k, out = max(0, t - 2.12), lift = 78 * out * out;
       const p = -PI / 2 + 1.35 * span(t, 2.12, 2.85); this.place(0, y0 + lift, Z + 6 - 46 * out * out, p, 0, 0.35 - 0.5 * k, 330, 0.25 + 0.75 * span(t, 2.1, 2.25)); boost = 1;
       const f = max(0, t - 1.98), drop = 9 * f * f + 1.4 * f;
       bomb.position.set(0.0 - 0.6 * f, y0 - 0.55 - drop, Z + 6.52 + 0.8 * f); bomb.rotation.set(0.1 * f, 1.3 * f, 0.12 * f);
-      pos.set(-3.4 + 1.2 * k, y0 - 7.6 + 1.0 * k, Z + 12.4 - 1.5 * k); aim.set(mix(0.2, 0, k), y0 + 0.2 + lift * 0.62, Z + 5.6 - 22 * out * out); this.fall = -330;
-      this.frame(camera, pos, aim, 46, { roll: -0.35 + 0.3 * k, shake: 0.035 + 0.12 * exp(-out * 6) * (out > 0) }); this.blur = 0.35;
+      pos.set(-3.0 + 1.0 * k, y0 - 6.0 + 0.8 * k, Z + 11.0 - 1.3 * k); aim.set(mix(0.2, 0, k), y0 + 0.2 + lift * 0.62, Z + 5.6 - 22 * out * out); this.fall = -330;
+      this.frame(camera, pos, aim, 46, { roll: -0.35 + 0.3 * k, shake: 0.035 + 0.12 * exp(-out * 6) * (out > 0) }); this.blur = 0.15;
     } else if (shot === 3) {                    // riding the bomb into the eye
-      const k = (t - CUT.bomb) / (CUT.hit - CUT.bomb), y = mix(-20, core + 30, 0.62 * k + 0.38 * k * k), cy = mix(-14.5, core + 118, 0.72 * k + 0.28 * k * k) ;
-      this.place(40, 60, Z - 60, 0, 0, 0, 200); bomb.position.set(1.4 * (1 - k), y, Z + 1.2 * (1 - k)); bomb.rotation.set(0.03 * sin(t * 6), 2 * t, 0.03 * cos(t * 5));
-      pos.set(-1.1 + k * 1.1, max(cy, y + 5.2), Z + 1.9 * (1 - k)); aim.set(0, core, Z); this.fall = -400;
+      const k = (t - CUT.bomb) / (CUT.hit - CUT.bomb), y = mix(-20, core + 30, 0.62 * k + 0.38 * k * k), away = 4.4 + 5 * k * k + 60 * max(0, k - 0.72) ** 2 * 12;
+      this.place(0, y, Z, 0, 0, 0, 200); bomb.position.set(0, y, Z); bomb.rotation.set(0.05 * sin(t * 6), 2.4 * t, 0.05 * cos(t * 5));
+      pos.set(-1.5 + 1.2 * k, y + away, Z + 1.7 - 1.3 * k); aim.set(0, core, Z); this.fall = -400;
       this.frame(camera, pos, aim, mix(64, 52, k), { up: this.up.set(sin(2.2 + 0.7 * k), 0, -cos(2.2 + 0.7 * k)), shake: 0.05 + 0.25 * k ** 4 }); this.blur = 0.8;
     } else if (shot === 4) {                    // silence. Then everything
       const k = t - CUT.hit, e = max(0, after);
       pos.set(84 - 3 * k, -262 + 12 * k + 26 * e * e, Z + 92 - 2 * k); aim.set(-10, -404 + 30 * e, Z - 22);
-      const c = span(t, CUT.flash, CUT.rise); this.place(mix(20, -52, c), mix(-250, -128, c), Z + mix(10, -46, c), 0.62, 0.9, -0.5, 200, 1);
-      this.frame(camera, pos, aim, 62, { roll: 0.05, shake: after > 0 ? 3.2 * exp(-e * 2.4) + 0.35 : 0 }); sc.motes = after > 0 ? 0.9 : 0.15; sc.heat = rage; sc.wind.set(0, 60, 0); this.blur = after > 0 ? 0.6 * flash : 0;
-    } else boost = this.leap(t, camera, level);
-    this.air.look = shot; this.post.aim = { at: shot === 5 ? this.w.copy(aim) : S.uCoreP.value, blur: this.blur * (this.reduced ? 0.25 : 1) };
+      this.frame(camera, pos, aim, 62, { roll: 0.05, shake: after > 0 ? 3.2 * exp(-e * 2.4) + 0.35 : 0 });
+      camera.updateMatrixWorld(); const run = (x) => this.q.set(15 - 30 * x, -9.5 + 34 * x * x + 8 * x, -24 - 80 * x).applyMatrix4(camera.matrixWorld), c = clamp01(k / 1.35);   // the ship outruns it
+      const a = run(c), ax = a.x, ay = a.y, az = a.z, b = run(c + 0.01), dx = b.x - ax, dy = b.y - ay, dz = b.z - az; this.place(ax, ay, az, atan2(dy, hypot(dx, dz)), atan2(-dx, -dz), 0.7 - 0.5 * c, 200, 1); sc.motes = after > 0 ? 0.9 : 0.15; sc.heat = rage; sc.wind.set(0, 60, 0); this.blur = after > 0 ? 0.6 * flash : 0;
+    } else boost = this.leap(t, camera);
+    this.post.aim = { at: shot === 5 ? this.w.copy(aim) : S.uCoreP.value, blur: this.blur * (this.reduced ? 0.25 : 1) };
     this.alarm(t, rage);
   }
 
   // The last shot: the ship swings level before the door, lights up and goes. It ends as the chase camera, to the metre.
-  leap(t, camera, level) {
+  leap(t, camera) {
     const { pos, aim } = this, sc = this.scene, T = CUT.end, go = (x) => { const a = CUT.launch, b = a + 0.32; return x < a ? 12 * x : x < b ? 12 * x + (V0 - 12) * (x - a) ** 2 / (2 * (b - a)) : 12 * x + (V0 - 12) * (x - (a + b) / 2); };
-    const z = go(T) - go(t), arc = (x) => { const e = 1 - span(x, CUT.rise - 0.9, 6.75); return [-120 * e * e, -58 * e * e - 1.2 * (1 - span(x, 6.6, 7.3)), go(T) - go(x) + 96 * e * e * (1 - 0.2 * e)]; };
+    const arc = (x) => { const e = 1 - span(x, CUT.rise - 0.9, 6.75); return [-120 * e * e, -58 * e * e - 1.2 * (1 - span(x, 6.6, 7.3)), go(T) - go(x) + 96 * e * e * (1 - 0.2 * e)]; };
     const a = arc(t), b = arc(t + 0.02), dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], yaw = atan2(-dx, -dz), pitch = atan2(dy, hypot(dx, dz)) * 0.8;
-    const bank = -1.15 * span(t, 4.7, 5.5) * (1 - span(t, 5.7, 6.95)) - 0.09 * sin((t - 6.2) * 5) * exp(-max(0, t - 6.2) * 2.6) * (t > 6.2);
+    const bank = track([[CUT.rise - 0.4, 0.5], [5.3, 1.0], [5.65, 0.8], [6.0, -0.1], [6.35, -0.62], [6.8, -0.16], [7.02, 0.05], [7.25, 0]], t);       // into the turn, over the other way, level
     const flare = 0.35 * span(t, CUT.ignite, CUT.ignite + 0.1) + 0.65 * span(t, CUT.launch, CUT.launch + 0.12) - span(t, T - 0.65, T);
     const speed = t < CUT.launch ? 30 : V0; this.place(a[0], a[1], a[2], pitch * (1 - span(t, 7, 7.3)), yaw * (1 - span(t, 7, 7.3)), bank, speed, max(0, flare));
     // Round it in one move
-    const k = span(t, 7.45, T - 0.12), az = track([[CUT.rise - 0.4, 3.9], [CUT.rise, 3.75], [5.9, 2.55], [6.7, 0.62], [7.3, 0.06], [7.6, 0]], t), el = track([[CUT.rise, 0.52], [6.0, 0.26], [6.8, 0.13], [7.5, 0.18]], t);
+    const k = span(t, 7.45, T - 0.12), az = track([[CUT.rise - 0.4, 3.9], [CUT.rise, 3.75], [5.9, 2.55], [6.7, 0.62], [7.3, 0.06], [7.6, 0]], t), el = track([[CUT.rise, 0.52], [5.7, 0.30], [6.35, 0.40], [6.9, 0.20], [7.5, 0.18]], t);
     const kick = t > CUT.launch ? 7.5 * (t - CUT.launch) * exp(-(t - CUT.launch) * 3.4) * 2.7 : 0, d = track([[CUT.rise, 9.5], [6.0, 8.2], [6.8, 9.6], [7.4, 10]], t) + kick;
     const tall = max(0, 1 - camera.aspect / 1.2), wideness = 1 + 0.35 * tall;
     const back = 9.8 - 0.9 * min(1, (V0 - 60) / 140) + tall * 1.6, up = 1.8 + tall * 0.8;        // placeCamera() in main.js
@@ -406,14 +413,14 @@ export class Cinema {
     this.frame(camera, pos, aim, fov, { shake: rumble * (1 - span(t, T - 0.5, T - 0.05)) });
     camera.fov = Math.min(104, mix(camera.fov, camera.aspect < 1.09 ? chase : fov, kf));
     sc.motes = 1; sc.heat = 1; sc.wind.set(0, mix(46, 20, f), -30 - 150 * span(t, CUT.launch, T)); this.air.k = span(t, 5.6, 6.5);
-    U.uFire.value = 0.42 * span(t, 6.9, 7.7); this.blur = 0.25 + 0.3 * span(t, CUT.launch, 7.5); void z; void level; return 1;
+    U.uFire.value = 0.42 * span(t, 6.9, 7.7); this.blur = 0.25 + 0.3 * span(t, CUT.launch, 7.5); return 1;
   }
 
   // Turning beams of the alarm, and the column of light over the star.
   alarm(t, rage) {
     const B = this.beams, Z = SHAFT.z; B.clear();
     if (!rage) { const g = S.uPower.value; B.add(0, SHAFT.core, Z, 0, 900, 0, 16, 60, [0.5, 0.85, 1.2], 0.10 * g); B.add(0, SHAFT.core, Z, 0, 420, 0, 7, 16, [0.7, 1, 1.2], 0.14 * g); }
-    else for (const [x, y, s] of [[-58, 27, 1], [58, 27, -1], [-58, -27, -1], [58, -27, 1]]) { const a = t * 3.6 * s + x; for (const m of [0, PI]) B.add(x, y, DOOR.z + 15, cos(a + m) * 74, sin(a + m) * 74, 16, 0.7, 13, [1, 0.06, 0.02], 0.55); }
+    else for (const [x, y, s] of [[-58, 27, 1], [58, 27, -1], [-58, -27, -1], [58, -27, 1]]) { const a = t * 3.6 * s + x; for (const m of [0, PI]) B.add(x, y, DOOR.z + 15, cos(a + m) * 74, sin(a + m) * 74, 16, 0.5, 9, [1, 0.06, 0.02], 0.22); }
     B.flush();
   }
 
