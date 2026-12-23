@@ -2,6 +2,7 @@
 // light, haze and the way the world curves away. World space: +x right, +y up, forward is -z.
 import * as THREE from '../vendor/three.module.min.js';
 import { SECTORS } from './sectors.js';
+import { LANES } from './config.js';
 
 const v3 = () => new THREE.Vector3();
 
@@ -140,7 +141,7 @@ export const GLSL_SHADE = /* glsl */`
     o += uKey*arcLobe(uKeyDir, N, V, dif, F0, rough)*mix(ao,1.,.5);
     // A grid of lamps along the lane borders, every 72 m across and 64 m along. The nearest one stands in for all.
     // One in seven is an alarm lamp: world.js hangs them by the same rule.
-    float sW = uBase - w.z, li = clamp(floor(w.x/72.), -3., 2.), lj = floor(sW/64. + .5), ds = sW - lj*64.;
+    float sW = uBase - w.z, li = clamp(floor(w.x/72.), -${LANES + 1}., ${LANES}.), lj = floor(sW/64. + .5), ds = sW - lj*64.;
     vec3 toL = vec3(li*72. + 36. - w.x, w.y < 0. ? -20.8 - w.y : 20.8 - w.y, ds);
     float dl = length(toL), red = step(mod(li*3. + lj*5. + 700., 7.), .5);
     float fall = 260./(dl*dl + 90.) * smoothstep(32., 14., abs(ds)) * smoothstep(120., 40., dl);
