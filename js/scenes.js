@@ -38,7 +38,7 @@ class Kit {
     const { r } = this, v = t === undefined ? r.range(0.7, 1.1) : typeof t === 'number' ? t : r.range(t[0], t[1]);
     return this.w.put(this.own, pool, { x, y, z: this.w.z(s), hx, hy, hz, layer, uv, tint: [v, v, v], seed: r.next(), ...o });
   }
-  box(...a) { return this.put('box', ...a); }
+  box(...a) { return this.put(this.high ? 'box' : 'plain', ...a); }        // phones do without the chamfer
   plain(...a) { return this.put('plain', ...a); }
   // round bars: upright, along x, along s. h: half length, a and b: radii
   post(x, y, s, a, h, layer, uv, o) { return this.put(a < 1.2 ? 'rod' : 'cyl', x, y, s, a, h, a, layer, uv, o); }
@@ -245,7 +245,7 @@ const SCENES = {
         const x = c + r.range(-44, 44), s = s0 + r.range(6, 250), kind = r.next();
         if (kind < 0.3) { const a = r.range(3, 9), h = r.range(6, 15); b.post(x, floor + h, s, a, h, r.pick([Y.rib, Y.panel, Y.pipes]), 22); b.post(x, floor + 2 * h + 0.6, s, a * 0.72, 0.7, r.chance(0.45) ? -4 : Y.greeble, 9, { tint: HOT, glow: 4 }); for (let j = 1; j < 3; j++) b.post(x, floor + h * j * 0.66, s, a + 0.4, 0.5, Y.rib, 8, { t: 1 }); }
         else if (kind < 0.42) b.post(x, floor + 16, s, r.range(1.2, 2.4), 17, Y.rib, 14);
-        else { const h = r.range(3, 13); b.box(x, floor + h, s, r.range(3, 11), h, r.range(4, 13), r.pick([Y.greeble, Y.pipes, Y.hazard, Y.greeble]), r.pick([24, 34]), { glow: 3, bevel: 0.6, t: [0.9, 1.4] }); if (r.chance(0.3)) b.light(x, floor + 2 * h + 0.3, s, r.range(1, 4), 0.2, 0.3, L, 6); }
+        else { const h = r.range(3, 13); b.box(x, floor + h, s, r.range(3, 11), h, r.range(4, 13), r.pick([Y.greeble, Y.pipes, Y.hazard, Y.greeble]), r.pick([24, 34]), { glow: 4, bevel: 0.6, t: [1, 1.6] }); if (r.chance(0.45)) b.light(x, floor + 2 * h + 0.3, s, r.range(1, 4), 0.2, 0.3, L, 6); }
       }
       for (let i = 0; i < 4; i++) { const x = c + r.range(-40, 40); b.barS(x, floor + r.range(3, 26), s0 + 128, r.range(0.6, 2.2), 128, Y.pipes, 20); }
       yield;
@@ -324,11 +324,16 @@ const SCENES = {
       const q = qMul(qAxis(0, 0, 1, a + r.range(-0.02, 0.02)), qAxis(0, 1, 0, r.chance(0.2) ? r.range(-0.4, 0.4) : 0));
       b.box(cx + Math.cos(a) * (R + 40), cy + Math.sin(a) * (R + 40), s0 + 21.3 + i * 42.67, r.range(12, 26), r.range(18, 27), 20.6, r.weighted([[Y.panel, 5], [Y.greeble, 4], [Y.windows, 2], [Y.pipes, 1]]), r.pick([46, 70]), { q, t: [0.8, 1.2], glow: r.chance(0.2) ? 2 : 0.05, bevel: 1 });
     } if (i % 2) yield; }
-    // the wall on the right, holed
-    for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) {
-      if (!r.chance(0.92 * Math.min(1, left * 1.3))) continue;
-      const d = r.chance(0.3) ? 0.4 : r.range(2, 30); b.box(F + d + 20, -60 + j * 27, s0 + 16 + i * 32, 20, 12.8, 15.6, r.weighted([[Y.panel, 4], [Y.greeble, 4], [Y.windows, 3], [Y.pipes, 1]]), r.pick([46, 70]), { t: [0.8, 1.2], glow: r.chance(0.35) ? 2.4 : 0.05, bevel: 0.9 });
+    // the wall on the right, holed: beams and pipes show where plates are gone
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 5; j++) {
+      const y = -60 + j * 25, s = s0 + 16 + i * 32; if (!r.chance(0.88 * Math.min(1, left * 1.3))) continue;
+      const d = r.chance(0.3) ? 0.4 : r.range(2, 26), low = Math.abs(y) < 45;
+      b.box(F + d + 20, y, s, 20, 11.8, 15.6, r.weighted([[Y.panel, 4], [Y.greeble, 5], [Y.windows, 4], [Y.pipes, 1]]), r.pick([46, 70]), { t: [0.55, 1.15], glow: r.chance(0.5) ? 3 : 0.05, bevel: 0.9 });
+      if (d > 5 && low) b.box(F + d - 1.5, y + r.range(-7, 7), s + r.range(-8, 8), r.range(1, Math.min(4, d - 2.5)), r.range(1.5, 5), r.range(2, 7), r.pick([Y.greeble, Y.pipes, Y.rib]), 22, { bevel: 0.3 });
+      if (low && r.chance(0.3)) b.light(F + d - 0.2, y + 9, s, 0.25, 0.25, r.range(4, 13), L, r.chance(0.7) ? 5 : 0.4);
     }
+    for (const y of [-48, -22, 26, 52]) if (left > 0.15) for (let i = 0; i < 2; i++) if (r.chance(left + 0.3)) b.trussS(F + 5, y, s0 + 64 + i * 128, 64, 2.6, 2.6, 0.5, { t: 0.9 });
+    for (let i = 0; i < 3; i++) if (r.chance(left + 0.2)) b.barS(F + r.range(1.5, 4), r.range(-44, 44), s0 + 128, r.range(0.4, 1.4), 128, Y.pipes, 14);
     yield;
     // the deck below: beams, and what plates are left on them
     for (let i = 0; i < 4; i++) for (const c of LANES) if (r.chance((c > 0 ? 0.95 : 0.7) * Math.min(1, left * 1.4))) b.trussX(c, deck - 6, s0 + 32 + i * 64, 36, 5, 4, 1, { t: 1 });
@@ -374,7 +379,7 @@ const SCENES = {
     for (const m of SIDES) {
       LANES.forEach((c, j) => { if (Math.abs(c) < 100) for (let i = 0; i < 4; i++) b.box(c, m * (130 + r.range(-6, 10)), s0 + 32 + i * 64, 35, 27, 31.6, kinds[(j + i + (m > 0 ? 1 : 0)) % 3], 72, { t: [0.6, 1], glow: 4, bevel: 2 }); });
       for (const x of [-108, -36, 36, 108]) b.light(x, m * 105, s0 + 128, 0.9, 0.5, 128, (x < 0) === (m < 0) ? hot : L, 1.8);
-      for (let j = 0; j < 5; j++) { const a = (j - 2) * 0.62 + (m > 0 ? 0 : PI); b.box(m * C + Math.cos(a) * 132, Math.sin(a) * 132, s0 + 128, 25, 39, 127.5, kinds[j % 3], 72, { rot: a, t: [0.6, 1], glow: 4, bevel: 2 }); if (j < 4) b.light(m * C + Math.cos(a + 0.31) * 106, Math.sin(a + 0.31) * 106, s0 + 128, 0.5, 0.9, 128, j % 2 ? hot : L, 1.8, { rot: a + 0.31 }); }
+      for (let j = 0; j < 5; j++) { const a = (j - 2) * 0.62 + (m > 0 ? 0 : PI); for (let i = 0; i < 4; i++) b.box(m * C + Math.cos(a) * (130 + r.range(-3, 9)), Math.sin(a) * (130 + r.range(-3, 9)), s0 + 32 + i * 64, 25, 39, 31.6, kinds[(j + i) % 3], 72, { rot: a, t: [0.8, 1.3], glow: 4, bevel: 2 }); if (j < 4) b.light(m * C + Math.cos(a + 0.31) * 106, Math.sin(a + 0.31) * 106, s0 + 128, 0.5, 0.9, 128, j % 2 ? hot : L, 1.8, { rot: a + 0.31 }); }
     }
     yield;
     // rods let down into the hall from above and below, their tips glowing

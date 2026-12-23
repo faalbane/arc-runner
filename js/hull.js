@@ -63,7 +63,7 @@ function rock(detail) {
   for (let i = 0; i < p.count; i += 3) {
     const v = [0, 1, 2].map((k) => shape(new THREE.Vector3().fromBufferAttribute(p, i + k)));
     const n = v[1].clone().sub(v[0]).cross(v[2].clone().sub(v[0])).normalize();
-    v.forEach((q) => { const m = n.clone().lerp(q.clone().normalize(), 0.35).normalize(); g.idx.push(g.sign.length / 3); g.sign.push(q.x, q.y, q.z); g.bev.push(0, 0, 0); g.nor.push(m.x, m.y, m.z); g.edge.push(0); });
+    v.forEach((q) => { const m = n.clone().lerp(q.clone().normalize(), 0.55).normalize(); g.idx.push(g.sign.length / 3); g.sign.push(q.x, q.y, q.z); g.bev.push(0, 0, 0); g.nor.push(m.x, m.y, m.z); g.edge.push(0); });
   }
   return g;
 }
@@ -102,6 +102,9 @@ const VERT = /* glsl */`
   in vec4 iA, iB, iQ, iC, iD;
   out vec3 vW, vP, vN, vT, vB; out vec2 vUv; out float vEdge;
   flat out vec4 vC; flat out vec3 vD; flat out float vFar;       // vD: layer, edge glow, seed
+  #ifdef SHAPE_ROCK
+    out vec3 vO, vON; flat out vec4 vQ;
+  #endif
   vec3 rot(vec4 q, vec3 v){ return v + 2.*cross(q.xyz, cross(q.xyz, v) + q.w*v); }
   void main(){
     vec3 h = iB.xyz, p, n = normal, t, b; vec2 uv;
@@ -127,7 +130,7 @@ const VERT = /* glsl */`
     #else
       p = position*h;
       #ifdef SHAPE_ROCK
-        n = normalize(normal/h);
+        n = normalize(normal/h); vO = p/iB.w + iD.z*7.; vON = n; vQ = iQ;
       #else
         #ifdef SHAPE_TRUSS
           p += aBev*iD.x;
@@ -152,6 +155,17 @@ const FRAG = /* glsl */`
   uniform sampler2DArray uMapN, uMapC;
   in vec3 vW, vP, vN, vT, vB; in vec2 vUv; in float vEdge;
   flat in vec4 vC; flat in vec3 vD; flat in float vFar;
+  #ifdef SHAPE_ROCK
+    in vec3 vO, vON; flat in vec4 vQ;
+    // Stone has no sides to lay a texture on: project it from three directions and blend.
+    void rock(float L, float s, inout vec4 c, out vec4 n){
+      vec3 w = pow(abs(normalize(vON)), vec3(4.)); w /= w.x + w.y + w.z; vec3 p = vO*s;
+      vec4 a = texture(uMapN, vec3(p.zy, L)), b = texture(uMapN, vec3(p.xz, L)), d = texture(uMapN, vec3(p.xy, L));
+      c = texture(uMapC, vec3(p.zy, L))*w.x + texture(uMapC, vec3(p.xz, L))*w.y + texture(uMapC, vec3(p.xy, L))*w.z;
+      vec3 g = vec3(0., a.y - .5, a.x - .5)*w.x + vec3(b.x - .5, 0., b.y - .5)*w.y + vec3(d.xy - .5, 0.)*w.z;
+      n = vec4(g + 2.*cross(vQ.xyz, cross(vQ.xyz, g) + vQ.w*g), a.z*w.x + b.z*w.y + d.z*w.z);
+    }
+  #endif
   float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
     return mix(mix(hash21(i), hash21(i+vec2(1.,0.)), f.x), mix(hash21(i+vec2(0.,1.)), hash21(i+vec2(1.,1.)), f.x), f.y); }
   void main(){
@@ -172,11 +186,19 @@ const FRAG = /* glsl */`
       return;
     }
     float L = vD.x;
+    #ifdef SHAPE_ROCK
+      vec4 c0, c1, n0, n1; rock(L, 1., c0, n0); rock(L, 4.3, c1, n1);
+      vec3 N = normalize(normalize(vN) + n0.xyz*2.6 + n1.xyz*1.3*smoothstep(160., 20., length(cameraPosition - vP)));
+      n0 = vec4(.5, .5, n0.w, 0.); n1 = vec4(.5, .5, n1.w, 0.);
+    #else
     vec4 n0 = texture(uMapN, vec3(vUv, L)), c0 = texture(uMapC, vec3(vUv, L));
     vec4 n1 = texture(uMapN, vec3(vUv*5.17 + .37, L > 4.5 ? L : 0.));    // fine plating for close passes
+    #endif
     float near = smoothstep(130., 20., dist);
+    #ifndef SHAPE_ROCK
     vec2 nxy = (n0.xy*2.-1.) + (n1.xy*2.-1.)*.55*near;
     vec3 N = normalize(normalize(vN) + normalize(vT)*nxy.x*1.15 + normalize(vB)*nxy.y*1.15);
+    #endif
     float big = vnoise(vUv*1.7 + vD.z*31.) *.6 + vnoise(vUv*.31 + vD.z*13.)*.4;
     vec3 alb = uHull*c0.r*vC.rgb*mix(.62, 1.28, big);
     float painted = L > 4.5 && L < 5.5 ? 0. : smoothstep(.75, .95, c0.a);   // on mono, hue marks lit script
@@ -297,7 +319,7 @@ export class Bursts {
         in vec3 position; in vec4 iA, iB; out vec2 vQ; out vec3 vP; flat out vec4 vC;      // iA: place, size. iB: birth, seed, kind, life
         void main(){
           float t = uTime - iB.x, R = iA.w; vec3 h = hash33(vec3(iB.y*91.7, 3.1, iB.y*17.)); vec3 c = iA.xyz; float size = R*4.2;
-          if (iB.z > .5) { c += normalize(h - .5)*R*.9*(1. - exp(-t*2.6)) + vec3(0., R*.10*t, 0.); size = R*mix(.4, .8, h.x)*(.3 + 1.1*(1. - exp(-t*3.))); }
+          if (iB.z > .5) { c += normalize(h - .5)*R*.9*(1. - exp(-t*2.6)) + vec3(0., R*.10*t, 0.); size = R*mix(.5, 1., h.x)*(.35 + 1.1*(1. - exp(-t*3.2))); }
           if (t < 0. || t > iB.w) size = 0.;
           float a = h.y*6.28 + (h.z - .5)*t; vec2 q = vec2(position.x*cos(a) - position.y*sin(a), position.x*sin(a) + position.y*cos(a))*size;
           vP = arcBend(c) + vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0])*q.x + vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1])*q.y;
@@ -315,8 +337,8 @@ export class Bursts {
           }
           vec2 q = vQ*2. + vC.y*70.; q += (vn(q*1.3 + t*.5) - .5)*1.2;
           float n = vn(q)*.55 + vn(q*2.2 + 3.)*.28 + vn(q*4.6 + 8.)*.17, body = 1. - r*r;
-          float den = smoothstep(.25, .62, body*.8 + (n - .5)*1.5 - vC.w*.25)*smoothstep(1., .35, vC.w);
-          float e = exp(-t*1.5)*(.12 + 2.4*smoothstep(.32, .85, n)*body);
+          float den = smoothstep(.14, .74, body*.95 + (n - .5)*1.0 - vC.w*.22)*smoothstep(1., .3, vC.w);
+          float e = exp(-t*1.25)*(.30 + 2.1*smoothstep(.30, .82, n)*body);
           vec3 col = vec3(2.8*e, 1.2*e*e, .8*e*e*e*e)*e + (uFogB*.10 + uAmbT*.05)*(.4 + n);
           outColor = vec4(min(col, vec3(7.))*clear + arcHaze(vP - cameraPosition)*(1. - clear), 1.)*den*.95;
         }` });

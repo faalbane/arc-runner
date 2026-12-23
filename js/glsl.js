@@ -147,8 +147,8 @@ export const GLSL_SHADE = /* glsl */`
     o += mix(uLamp*(1. - .3*uAlarm), vec3(5.,.22,.10)*(.12 + uAlarm), red)*fall*arcLobe(toL/dl, N, V, dif, F0, max(rough, .25))*mix(ao,1.,.3);
     // The fire behind: a wall of light the width of the hall. It licks and flickers, and dies away down the hall.
     if (uFire > .002) {
-      float ahead = max(uShip.z - w.z, 0.), lick = .8 + .2*sin(uTime*11. + w.x*.05 + w.y*.09)*sin(uTime*6.3 - w.x*.03);
-      o += vec3(1.,.33,.08)*uFire*lick*(5.5*exp(-ahead/120.) + .7*exp(-ahead/500.))*(dif*ao*max(N.z*.75 + .25, 0.) + F0*.35*pow(max(dot(reflect(-V, N), vec3(0.,0.,1.)), 0.), 3.));
+      float ahead = max(uShip.z - w.z, 0.), lick = .55 + .3*sin(uTime*7. + w.x*.045 + 2.*sin(w.y*.06 - uTime*5.)) + .15*sin(uTime*17. - w.x*.09 + w.y*.13);
+      o += vec3(1.,.25,.04)*uFire*lick*(3.4*exp(-ahead/110.) + .55*exp(-ahead/450.))*(dif*ao*max(N.z*.75 + .25, 0.) + F0*.35*pow(max(dot(reflect(-V, N), vec3(0.,0.,1.)), 0.), 3.));
     }
     // A distant explosion
     if (uBurst.w > .01) { vec3 tb = uBurst.xyz - w; float db = dot(tb, tb); o += vec3(1.,.45,.16)*uBurst.w*(5200./(db + 900.))*dif*ao*max(dot(N, tb)/sqrt(db)*.8 + .2, 0.); }

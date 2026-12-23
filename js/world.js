@@ -97,17 +97,28 @@ export class World {
   }
 
   relief(own, { q, parts, L, tint, k, seed }) {
-    const r = new Rng(seed * 4294967296), c = Math.cos(q.rot || 0), s = Math.sin(q.rot || 0);
-    // Only the part of the plate inside its own lane, near the height people fly at, 3 m in from its rim.
-    const lane = Math.round(q.x / LANE) * LANE, near = (lane - q.x) * c - q.y * s, nearV = (q.x - lane) * s - q.y * c, U0 = Math.min(q.hx, 60), V0 = Math.min(q.hy, 60);
-    const n = Math.min(this.high ? 22 : 9, Math.ceil(U0 * V0 / (this.high ? 55 : 130)));
+    const r = new Rng(seed * 4294967296), rot = q.rot || 0, c = Math.cos(rot), s = Math.sin(rot), lane = Math.round(q.x / LANE) * LANE, front = q.s - q.hs;
+    const add = (u, v, hx, hy, hs, o) => {
+      const id = this.put(own, 'box', { x: q.x + u * c - v * s, y: q.y + u * s + v * c, z: this.z(front - hs * 0.8), hx, hy, hz: hs, rot, uv: 20, tint, glow: 1.4, seed: 1 + r.next(), bevel: 0.14, ...o });
+      if (id >= 0 && q.motion) parts.push('box', id, u, v, -(q.hs + hs * 0.8));
+    };
+    // Above and below the height people fly at there is room for depth: girders across, and heavy blocks.
+    const tall = rot === 0 && q.hy > 34;
+    if (tall) for (const y of [26, 58]) for (const m of [-1, 1]) {
+      const v = m * (y + r.range(0, 8)) - q.y; if (Math.abs(v) > q.hy - 4) continue;
+      add(0, v, q.hx - 0.4, r.range(0.9, 2), r.range(1, 2.2), { layer: r.pick([LAYER.rib, LAYER.hazard]) });
+      if (r.chance(0.5)) add(0, v - m * 2.6, q.hx * r.range(0.3, 0.8), 0.16, 0.3, { layer: -1, tint: LAMPS[k], glow: 3.5 });
+    }
+    // The rest: only the part of the plate inside its own lane, near the height people fly at, 3 m in from its rim.
+    const near = (lane - q.x) * c - q.y * s, nearV = (q.x - lane) * s - q.y * c, U0 = Math.min(q.hx, 60), V0 = Math.min(q.hy, 60);
+    const n = Math.min(this.high ? 24 : 9, Math.ceil(U0 * V0 / (this.high ? 50 : 130)));
     for (let i = 0; i < n; i++) {
-      const hx = r.range(0.8, Math.min(5, q.hx * 0.3)), hy = r.range(0.8, Math.min(5, q.hy * 0.3)), hs = r.range(0.2, 0.9), mx = q.hx - hx - 3, my = q.hy - hy - 3, a = r.range(-1, 1), b = r.range(-1, 1), lit = r.chance(0.12);
-      if (mx < 0 || my < 0) continue;
-      const lu = Math.max(-mx, Math.min(mx, near + a * U0)), lv = Math.max(-my, Math.min(my, nearV + b * V0)), x = q.x + lu * c - lv * s;
-      if (Math.abs(x - lane) > LANE / 2 - hx) continue;
-      const id = this.put(own, 'box', { x, y: q.y + lu * s + lv * c, z: this.z(q.s - q.hs - hs * 0.8), hx, hy: lit ? 0.12 : hy, hz: hs, rot: q.rot, layer: lit ? -1 : r.pick([LAYER.greeble, LAYER.panel, LAYER.rib, L.layer]), uv: 20, tint: lit ? LAMPS[k] : tint, glow: lit ? 3 : 1.4, edge: 0, seed: 1 + r.next(), bevel: 0.14 });
-      if (id >= 0 && q.motion) parts.push('box', id, lu, lv, -(q.hs + hs * 0.8));
+      const big = tall && i % 3 === 0, hx = r.range(0.8, Math.min(big ? 8 : 5, q.hx * 0.45)), hy = r.range(0.8, Math.min(big ? 9 : 5, q.hy * 0.3)), mx = q.hx - hx - (big ? 1 : 2.4), my = q.hy - hy - 2.4;
+      const a = r.range(-1, 1), b = r.range(-1, 1), lit = !big && r.chance(0.14), layer = lit ? -1 : r.pick([LAYER.greeble, LAYER.panel, LAYER.rib, L.layer]); if (mx < 0 || my < 0) continue;
+      const u = Math.max(-mx, Math.min(mx, near + a * U0)); let v = Math.max(-my, Math.min(my, nearV + b * V0));
+      if (big) { v = Math.sign(b) * r.range(23 + hy, 64) - q.y; if (Math.abs(v) > my) continue; }
+      if (Math.abs(q.x + u * c - v * s - lane) > LANE / 2 - hx) continue;
+      add(u, v, hx, lit ? 0.12 : hy, big ? r.range(0.8, 3) : r.range(0.2, 0.8), { layer, tint: lit ? LAMPS[k] : tint, glow: lit ? 3 : 1.4 });
     }
   }
 
