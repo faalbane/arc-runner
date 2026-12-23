@@ -1,11 +1,10 @@
-# Arc Pilot
+# Arc Pilot has moved
 
-![The ship banking past a planet, seen through the broken hull of the Arc](arc-pilot.jpg)
+**Play:** https://faalbane.github.io/arc-pilot/
 
-You have just dropped a bomb into the reactor at the heart of the Arc, a derelict vessel the size of a world.
-Now get out: 100,000 metres to open space, with the fire right behind you.
-
-**Play:** https://faalbane.github.io/arc-runner/ (the game was called Arc Runner for its first day, and the address still is)
+On its first day the game was called Arc Runner and lived here. This repository now does two things: its old address forwards to the new one, and it
+counts the players. The files that are counted are in the release `counter`, `.github/workflows/counter.yml` writes down every day, and
+[this page](https://faalbane.github.io/arc-pilot/stats.html) shows the numbers. The code here is the game as it was on that day; what follows describes it.
 
 | | Keyboard and mouse | Touch | Gamepad |
 |---|---|---|---|

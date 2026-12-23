@@ -1,7 +1,7 @@
 // Tuning constants and links. Pure data: safe to import from Node and from the browser.
 
 export const LINKS = {
-  site: 'https://faalbane.github.io/arc-runner/',
+  site: 'https://faalbane.github.io/arc-pilot/',
   counter: 'https://github.com/faalbane/arc-runner/releases/download/counter',      // see counter.js
   coffee: 'https://buymeacoffee.com/faalbane',
   x: 'https://x.com/faalbane',
