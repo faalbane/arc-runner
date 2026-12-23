@@ -429,7 +429,7 @@ export class Cinema {
   skip() { this.t = this.active === 'intro' ? 1e3 : max(this.t, OUT.end); }
   end() {
     if (!this.active) return;
-    this.hall(true); if (this.active === 'outro') { this.show(null); this.post.rays.uniforms.knee.value = 0.5; }
+    this.hall(true); if (this.lens) { this.lens.far = this.far; this.lens = null; } if (this.active === 'outro') { this.show(null); this.post.rays.uniforms.knee.value = 0.5; }
     this.active = null; this.actor = null; this.post.aim = null; this.post.final.uniforms.expo.value = 1; this.ship.setVisible(true); this.bomb.object.visible = false; S.uTear.value = 0; S.uFront.value = -1;
   }
   // While a run is on: the set behind the start is put away once it is out of sight.
@@ -561,9 +561,10 @@ export class Cinema {
     }
     // The long way back: every second puts several times the distance between us and the door
     const tall = max(0, 1 - camera.aspect), e = track([[OUT.sun, 0], [2.0, 0.17], [3.4, 0.78], [4.6, 0.97], [6.5, 1]], t), mouth = this.p.set(RING.r, 0, 0), far = this.q.copy(this.eye).multiplyScalar(1 + 0.75 * tall).sub(mouth), len = far.length();
-    const late = max(0, t - 4.6), dir = this.w.set(0.10, -1, 0.42).normalize().lerp(far.normalize(), ease(e * 1.1)).normalize(), eye = V().copy(mouth).addScaledVector(dir, 92 * (len / 92) ** e * (1 + 0.012 * late / (1 + 0.02 * late)));
+    const late = max(0, t - 4.6), dir = this.w.set(0.10, -1, 0.42).normalize().lerp(far.normalize(), ease(e * 1.1)).normalize(), eye = V().copy(mouth).addScaledVector(dir, 92 * (len / 92) ** e * (1 + 0.012 * late / (1 + 0.05 * late)));
     const to = V(RING.r - 6, 130, 0).lerp(this.look, ease(e * 1.15 - 0.1)), up = V(0, 0.05, 1).lerp(V(-0.42, 0.1, 1), e).normalize();
     // Into the world: the camera stays with the ship, the ring moves
+    if (!this.lens) { this.lens = camera; this.far = camera.far; camera.far = 12000; }                          // nothing in the game is as far away as this
     const Q = this.turn, home = pos.set(0, 0, this.base - 100050 - 0), o = this.outside; o.quaternion.copy(Q); o.position.copy(home).sub(eye.clone().applyQuaternion(Q));
     aim.copy(to).applyQuaternion(Q).add(o.position);
     const rock = after > 0 ? 1.1 * exp(-(((t - OUT.pass) / 0.5) ** 2)) + 0.9 * exp(-after * 3) : 0.02;
@@ -575,7 +576,7 @@ export class Cinema {
     const gust = t < 3.2 && after < 0, puff = clamp01((t - OUT.sun) / 1.9);                       // fire is spat out behind the ship
     S.uCoreP.value.copy(heart); if (gust) S.uCoreP.value.copy(mouth).applyQuaternion(Q).add(o.position); S.uCoreR.value = 60; S.uGlow.value = 1.6; const pre = span(t, OUT.fire, OUT.dim) * (1 - dim);
     S.uCoreC.value.set(3.2, mix(1.25, 2.8, flash), mix(0.32, 2.6, flash)).multiplyScalar(after > 0 ? 5 * exp(-after * 0.5) + 150 * flash + 1.2   : gust ? 0.16 * (1 - puff) : 2.2 * pre);
-    S.uTear.value = max(0, after) * 1.0; u.uAge.value = after; u.uAtBall.value.copy(heart); u.uSize.value = 90 + 1180 * (1 - exp(-max(0, after) * 0.55)) + 14 * max(0, after); u.uSpread.value = 60 + 2300 * max(0, after);
+    S.uTear.value = max(0, after) * 1.0; u.uAge.value = after; u.uAtBall.value.copy(heart); u.uSize.value = 90 + 1180 * (1 - exp(-max(0, after) * 0.55)) + 14 * min(60, max(0, after)); u.uSpread.value = 60 + 2300 * max(0, after);
     if (gust) { u.uAge.value = 1.7 + puff * 4; u.uAtBall.value.copy(V(RING.r, -10 - 46 * ease(puff), 0).applyQuaternion(Q).add(o.position)); u.uSize.value = 24 + 50 * (1 - (1 - puff) ** 3); }
     this.blast.ball.visible = after > 0 || gust; this.blast.shock.position.set(cos(RING.a * RING.h) * RING.r, sin(RING.a * RING.h) * RING.r, 0); this.blast.shock.visible = after > 0 && after < 6;
     this.fly(t, camera, tall, rock); this.drift(t, after, camera, heart);
