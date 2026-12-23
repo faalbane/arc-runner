@@ -1,6 +1,6 @@
 // One run: flight, collisions, scoring. Pure: Node and browser. Everything advances in short sub-steps,
 // so the result hardly depends on the frame rate.
-import { SHIP, BOUNDS, STEER, ROLL, ARC, SECTOR_LEN, VIEW_AHEAD, VIEW_BEHIND, speedAt, lateralMax } from './config.js';
+import { SHIP, BOUNDS, STEER, ROLL, ARC, BOOST, BLAST, ESCAPE, VIEW_AHEAD, VIEW_BEHIND, speedAt, lateralMax } from './config.js';
 import { Course, difficultyAt } from './course.js';
 import { primClearance, rollDiff, reachS } from './collide.js';
 
@@ -14,7 +14,9 @@ const WHOOSH = { near: 9, wait: 0.05 };
 const PERFECT = { roll: 6 * Math.PI / 180, offset: 0.22 };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const num = (v, d) => (Number.isFinite(v) ? v : d);
-const NO_INPUT = { mode: 'stick', px: 0, py: 0, ax: 0, ay: 0, rollHold: 0, tapL: false, tapR: false, flip: false };
+const NO_INPUT = { mode: 'stick', px: 0, py: 0, ax: 0, ay: 0, rollHold: 0, tapL: false, tapR: false, flip: false, boost: false };
+const MILES = [10000, 25000, 50000, 75000, 90000, 98800];
+const AHEAD = 30;                       // metres to either side in which a gate counts as the next one
 const DEARER = 0.5;                     // each shield takes this much more charge than the one before
 const GRACE = { out: 0.3, look: 0.6, most: 2.6 };   // seconds, see immunity()
 
@@ -25,7 +27,9 @@ export class Sim {
     this.alive = true; this.time = 0; this.hits = 0;
     const s = this.course.start;
     // rollTo: the roll the ship is turning to. Collisions use roll; bank is only for show.
-    this.ship = { s, x: 0, y: 0, vx: 0, vy: 0, roll: 0, rollVel: 0, rollTo: 0, bank: 0, speed: speedAt(s), invuln: 0 };
+    this.ship = { s, x: 0, y: 0, vx: 0, vy: 0, roll: 0, rollVel: 0, rollTo: 0, bank: 0, speed: speedAt(s), cruise: speedAt(s), boost: 0, invuln: 0 };
+    this.fuel = 1; this.boosting = false; this.dry = false;      // dry: ran out while the button was down
+    this.lead = BLAST.lead; this.danger = 0; this.escaped = false;
     this.arc = 0; this.shield = false; this.shields = 0;
     this.cmd = { ...NO_INPUT };
     this.stats = { dist: s, threads: 0, perfects: 0, grazes: 0, cells: 0, topSpeed: speedAt(s), streak: 0, bestStreak: 0 };
@@ -58,12 +62,29 @@ export class Sim {
     if (this.rush) { events.push(this.rush); this.quiet = WHOOSH.wait; }
 
     if (!this.alive) return;
+    this.chase(dt);
+    if (!this.alive) return;
     this.findGate();
-    ship.speed = speedAt(ship.s);
     stats.dist = ship.s;
     stats.topSpeed = Math.max(stats.topSpeed, ship.speed);
     const sector = course.sectorAt(ship.s);
     if (sector !== this.sector) { this.sector = sector; events.push({ type: 'sector', n: sector }); }
+  }
+
+  // The fire comes on at a little more than cruising speed. Only boost wins ground back.
+  chase(dt) {
+    const { ship, stats, events } = this;
+    if (!this.escaped) {
+      const close = BLAST.close[0] + (BLAST.close[1] - BLAST.close[0]) * difficultyAt(ship.s);
+      this.lead = Math.min(BLAST.most, this.lead + (ship.speed - ship.cruise - close) * dt);
+      if (this.immortal) this.lead = BLAST.most;
+      const was = this.danger;
+      this.danger = clamp(1 - this.lead / BLAST.near, 0, 1);
+      if ((was > 0) !== (this.danger > 0)) events.push({ type: 'danger', on: this.danger > 0 });
+      if (this.lead <= 0) { this.die({ type: 'crash', x: ship.x, y: ship.y, nx: 0, ny: 0, look: 'blast' }); return; }
+      if (ship.s >= ESCAPE) { this.escaped = true; this.danger = 0; events.push({ type: 'escape' }); }
+    }
+    for (const m of MILES) if (stats.dist < m && ship.s >= m) events.push({ type: 'milestone', dist: m });
   }
 
   // ---------------------------------------------------------------------------------------- control
@@ -75,7 +96,7 @@ export class Sim {
     cmd.px = num(input.px, ship.x); cmd.py = num(input.py, ship.y);
     cmd.ax = clamp(num(input.ax, 0), -1, 1); cmd.ay = clamp(num(input.ay, 0), -1, 1);
     cmd.rollHold = clamp(num(input.rollHold, 0), -1, 1);
-    cmd.tapL = !!input.tapL; cmd.tapR = !!input.tapR; cmd.flip = !!input.flip;
+    cmd.tapL = !!input.tapL; cmd.tapR = !!input.tapR; cmd.flip = !!input.flip; cmd.boost = !!input.boost;
     return cmd;
   }
 
@@ -111,6 +132,20 @@ export class Sim {
     this.spinning = false; this.flipDir = dir;
     this.events.push({ type: 'flip', dir, angle: 90 });
   }
+
+  // Holding the button burns; an empty tank must be let go of, and refill a little, before it lights again.
+  burn(h, on) {
+    const { ship, events } = this, was = this.boosting;
+    if (!on) this.dry = false;
+    this.boosting = on && !this.dry && this.fuel > (was ? 0 : BOOST.least);
+    if (this.boosting) {
+      this.fuel -= BOOST.burn * h;
+      if (this.fuel <= 0) { this.fuel = 0; this.boosting = false; this.dry = true; events.push({ type: 'empty' }); }
+    } else this.fuel = Math.min(1, this.fuel + BOOST.regen * h);
+    if (this.boosting !== was) events.push({ type: 'boost', on: this.boosting });
+    ship.boost += ((this.boosting ? 1 : 0) - ship.boost) * (1 - Math.exp(-h / (this.boosting ? BOOST.up : BOOST.down)));
+  }
+  refuel(v) { this.fuel = Math.min(1, this.fuel + v); }
 
   turn(h, hold) {
     const { ship } = this;
@@ -177,7 +212,9 @@ export class Sim {
     const s0 = ship.s, x0 = ship.x, y0 = ship.y, r0 = ship.roll;
     this.turn(h, input.rollHold);
     this.steer(h, input);
-    ship.speed = speedAt(s0);
+    this.burn(h, input.boost);
+    ship.cruise = speedAt(s0);
+    ship.speed = ship.cruise * (1 + BOOST.gain * ship.boost);
     ship.s += ship.speed * h;
     const ds = ship.s - s0;
 
@@ -236,6 +273,7 @@ export class Sim {
         stats.bestStreak = Math.max(stats.bestStreak, stats.streak);
         if (perfect) stats.perfects++;
         this.charge(perfect ? ARC.perfect : ARC.thread);
+        this.refuel(BOOST.thread);
         this.events.push({ type: 'thread', perfect, gate: g });
       }
       for (const c of p.cells) {
@@ -245,7 +283,7 @@ export class Sim {
         if (u * u + v * v > CELL_REACH * CELL_REACH) continue;
         c.taken = true;
         stats.cells++;
-        this.charge(ARC.cell);
+        this.refuel(BOOST.cell);
         this.events.push({ type: 'cell', x: c.x, y: c.y, s: c.s });
       }
     }
@@ -283,16 +321,20 @@ export class Sim {
       this.events.push({ type: 'shieldBreak', x: contact.px, y: contact.py });
       return;
     }
-    this.alive = false;
-    this.wreck = 0;
-    this.stats.dist = ship.s;
-    this.events.push({ type: 'crash', x: contact.px, y: contact.py, nx: contact.nx, ny: contact.ny, look: p.look });
+    this.die({ type: 'crash', x: contact.px, y: contact.py, nx: contact.nx, ny: contact.ny, look: p.look });
     // The wall takes nearly all of the speed; what is left tumbles off its surface.
     const vn = Math.min(0, ship.vx * contact.nx + ship.vy * contact.ny);
     ship.vx = (ship.vx - 1.5 * vn * contact.nx) * 0.5 + contact.nx * 3;
     ship.vy = (ship.vy - 1.5 * vn * contact.ny) * 0.5 + contact.ny * 3;
     ship.speed = Math.min(16, ship.speed * 0.15);
     ship.rollVel += (contact.nx > 0 ? -1 : 1) * 4;
+  }
+
+  die(ev) {
+    this.alive = false; this.boosting = false;
+    this.wreck = 0;
+    this.stats.dist = this.ship.s;
+    this.events.push(ev);
   }
 
   // How long a broken shield protects. In a row of walls each hides the next, so one that comes right after
@@ -324,6 +366,7 @@ export class Sim {
       if (best !== null && p.s0 > best.s) break;
       for (const g of p.gates) {
         if (g.s <= ship.s || (best !== null && g.s > best.s + 0.01)) continue;
+        if (Math.abs(g.x - ship.x) > AHEAD) continue;       // another lane's business
         const o = Math.abs((ship.y - g.y) * Math.cos(g.rot) - (ship.x - g.x) * Math.sin(g.rot));
         if (best === null || g.s < best.s - 0.01 || o < off) { best = g; off = o; }
       }

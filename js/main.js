@@ -11,6 +11,7 @@ import { botInput } from './bot.js';
 import { Input } from './input.js';
 import { UI } from './ui.js';
 import { AudioEngine } from './audio.js';
+import { Cinema } from './cinema.js';
 import { parseChallenge, makeCard } from './share.js';
 import { dailySeed, DAILY_EPOCH } from './rng.js';
 import { sectorInfo } from './sectors.js';
@@ -29,7 +30,7 @@ const canvas = document.getElementById('view');
 const small = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-let renderer, post, world, ship, fx, scene, camera, ui, input, audio, sim;
+let renderer, post, world, ship, fx, scene, camera, ui, input, audio, cinema, sim;
 let state = 'loading', mode = 'endless', seed = 1, timeScale = 1, slowFor = 0, overAt = 0, shake = 0, clock = 0;
 let botIn = {}, frameShot = null, heroAt = 0, heroGate = -1, lastResult = null, titleCut = 0;
 const challenge = parseChallenge(location.search);
@@ -70,7 +71,7 @@ async function timeDisplay() {
 function begin(newSeed, startSector = 0, opts = {}) {
   seed = newSeed >>> 0; sim = new Sim({ seed, startSector, ...opts });
   world.setMarks([]); world.reset(sim.ship.s, seed); ship.reset(); fx.reset(); input.reset();
-  cam.snap = true; timeScale = 1; slowFor = 0; shake = 0; heroAt = 0; heroGate = -1; overAt = 0; U.uBoom.value.w = 0; hinted.reset();
+  cam.snap = true; timeScale = 1; slowFor = 0; shake = 0; heroAt = 0; heroGate = -1; overAt = 0; U.uBoom.value.w = 0; U.uFire.value = U.uBoost.value = 0; cinema.end(); hinted.reset();
   const marks = [];
   if (opts.immortal !== true) {
     const best = bestNow = mode === 'daily' ? dailyBest() : store.get('best', 0);
@@ -85,12 +86,17 @@ const dailyBest = () => { const d = store.get('daily', null); return d && d.day 
 function toTitle() {
   newDay(); state = 'title'; mode = 'endless';
   // The very first visit opens on the best view there is: the Breach, with the planet outside.
-  begin((Math.random() * 2 ** 32) >>> 0, dev?.sector ?? (store.get('runs', 0) ? [0, 4, 1, 5, 2][(Math.random() * 5) | 0] : 4), { immortal: true });
+  begin((Math.random() * 2 ** 32) >>> 0, dev?.sector ?? (store.get('runs', 0) ? [5, 4, 1, 0, 2][(Math.random() * 5) | 0] : 5), { immortal: true });
   ui.title({ best: store.get('best', 0), day: dayNo, dailyBest: dailyBest(), challenge }); ui.show('title'); audio.title(); titleCut = 0; input.enabled = false;
 }
-function start(m = mode) {
+// From the title the run opens with the bomb. Trying again goes straight back to flying.
+function start(m = mode, { intro = state === 'title' && !dev?.bot && !dev?.sector } = {}) {
   newDay(); mode = m; const s = m === 'daily' ? today.seed : m === 'challenge' && challenge ? challenge.seed : (Math.random() * 2 ** 32) >>> 0;
   begin(dev && params.get('seed') ? +params.get('seed') : s, dev?.sector ?? 0);
+  if (intro) { state = 'intro'; ui.show('intro'); input.enabled = false; audio.scene?.('intro'); cinema.play('intro', sim); setSectorUi(0); canvas.focus?.({ preventScroll: true }); return; }
+  launch();
+}
+function launch() {
   state = 'play'; ui.show('play'); input.enabled = true; audio.startRun(sim.course.sectorAt(sim.ship.s));
   const n = sim.course.sectorAt(sim.ship.s), info = sectorInfo(n); setSectorUi(n); ui.sector(info.title, info.def.line);
   canvas.focus?.({ preventScroll: true });
@@ -103,11 +109,15 @@ function bank() {
   if (mode === 'daily' && dist > dailyBest()) store.set('daily', { day: dayNo, dist });
   if (dist > store.get('best', 0)) store.set('best', dist);
 }
+// Out! The scene plays, then the result.
+function escape() { bank(); state = 'outro'; input.enabled = false; ui.show('outro'); ui.hint(null); audio.scene?.('outro'); cinema.play('outro', sim); }
+function sceneOver() { const was = cinema.active; cinema.end(); if (was === 'intro') { cam.snap = true; launch(); } else finish(); }
 function finish() {
   state = 'over'; input.enabled = false;
   const st = sim.stats, dist = Math.floor(st.dist), prev = bestNow, isBest = dist > prev;
   store.set('runs', store.get('runs', 0) + 1);
-  lastResult = { mode, dist, best: Math.max(prev, dist), isBest: isBest && prev > 0, sectorTitle: sectorInfo(sim.course.sectorAt(st.dist)).title, threads: st.threads, perfects: st.perfects, grazes: st.grazes, topSpeed: st.topSpeed, time: sim.time, seed, day: dayNo, challenge: mode === 'challenge' ? challenge : null };
+  const fastest = store.get('escape', 0), quicker = sim.escaped && !(fastest > 0 && fastest <= sim.time); if (quicker) store.set('escape', sim.time);
+  lastResult = { mode, dist, escaped: sim.escaped, fire: sim.caught === true, fastest: quicker ? sim.time : fastest, firstOut: sim.escaped && !fastest, quicker, best: Math.max(prev, dist), isBest: isBest && prev > 0, sectorTitle: sectorInfo(sim.course.sectorAt(st.dist)).title, threads: st.threads, perfects: st.perfects, grazes: st.grazes, topSpeed: st.topSpeed, time: sim.time, seed, day: dayNo, challenge: mode === 'challenge' ? challenge : null };
   ui.show('over'); ui.over(lastResult); audio.endRun();
 }
 function pause() { if (state !== 'play' || !sim.alive) return; state = 'pause'; bank(); input.enabled = false; ui.show('pause'); audio.suspend(); }
@@ -128,10 +138,12 @@ const hinted = {
     const g = sim.nextGate, miss = g && (g.s - sim.ship.s) / sim.ship.speed < 3.4 ? Math.abs(rollDiff(sim.ship.rollTo, g.rot)) : 0, c = g ? Math.abs(Math.sin(g.rot)) : 0;
     const need = miss < 0.4 ? null : c > 0.9 ? 'flip' : c < 0.1 && miss > 1.2 ? 'level' : 'roll';
     if (sim.time < 4.5 && this.runs < 3) this.set('steer');
+    else if (!(this.done.boost > 1) && (sim.danger > 0.15 || (sim.time > 11 && sim.time < 17)) && sim.fuel > 0.3 && !sim.boosting) this.set('boost');
     else if (need && !(this.done[need === 'roll' ? 'roll' : 'flip'] > 2)) this.set(need);
     else if (this.arcAt && clock > this.arcAt && clock < this.arcAt + 5) this.set('arc');
     else this.set(null);
   },
+  boosted() { if (!(this.done.boost > 1)) this.did('boost'); },
   set(k) { if (k === this.on) return; this.on = k; ui.hint(k); },
 };
 
@@ -148,7 +160,10 @@ function react(ev) {
     case 'shieldUp': ui.toast('shield', 'Shield armed'); break;
     case 'shieldBreak': ui.toast('break', 'Shield lost'); slowFor = 0.5; shake = 1.3; flash(0.5, COOL); buzz([40, 30, 60]); break;
     case 'sector': { const i = sectorInfo(ev.n); setSectorUi(ev.n); ui.sector(i.title, i.def.line); audio.setSector(ev.n); break; }
-    case 'crash': bank(); if (!heroAt) snap(); ship.explode(ev.nx, ev.ny); shake = 2.4; flash(0.9, HOT); overAt = clock + 1.35; ui.hint(null); buzz([90, 40, 160]); break;
+    case 'boost': if (ev.on) { hinted.boosted(); shake = Math.max(shake, 0.3); buzz(18); } break;
+    case 'escape': escape(); break;
+    case 'milestone': ui.milestone?.(ev.dist); break;
+    case 'crash': if (ev.look === 'blast') sim.caught = true; bank(); if (!heroAt) snap(); ship.explode(ev.nx, ev.ny); shake = 2.4; flash(0.9, HOT); overAt = clock + 1.35; ui.hint(null); buzz([90, 40, 160]); break;
   }
 }
 const HOT = [1, 0.72, 0.42], COOL = [0.8, 0.92, 1];
@@ -159,18 +174,18 @@ const buzz = (p) => { if (!reduced) try { navigator.vibrate?.(p); } catch { /* n
 const cam = { x: 0, y: 0, vx: 0, roll: 0, fov: 66, snap: true, p: new THREE.Vector3(), t: new THREE.Vector3() };
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 function placeCamera(dt) {
-  const s = sim.ship, z = -(s.s - U.uBase.value), q = Math.min(1, (s.speed - 60) / 140);
+  const s = sim.ship, z = -(s.s - U.uBase.value), q = Math.min(1, (s.cruise - 60) / 140);
   const portrait = Math.max(0, 1 - camera.aspect / 1.2);
   if (cam.snap) { cam.x = s.x; cam.y = s.y; cam.roll = 0; cam.fov = 66; cam.snap = false; }
   if (state === 'title') return titleCamera(dt, s, z);
   cam.x = damp(cam.x, s.x, 11, dt); cam.y = damp(cam.y, s.y, 11, dt);
   // Lean with the ship, but never by more than a few degrees: half turns look the same to the camera.
   cam.roll = damp(cam.roll, Math.sin(2 * s.roll) * 0.085 - s.vx * 0.0021 + s.rollVel * 0.006, 7, dt);
-  const fov = 64 + 17 * q; cam.fov = damp(cam.fov, fov, 3, dt);
+  const fov = 64 + 17 * q + 11 * s.boost; cam.fov = damp(cam.fov, fov, 3 + 3 * s.boost, dt);
   const need = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(56) / 2) / camera.aspect);        // keep the width in view on phones
   camera.fov = Math.min(104, Math.max(cam.fov, THREE.MathUtils.radToDeg(need)));
-  shake = Math.max(0, shake - dt * 2.6); const amp = (reduced ? 0.15 : 1) * (shake * shake * 0.16 + q * 0.012), t = clock * 34;
-  const back = 9.4 - 0.9 * q + portrait * 1.6, up = 1.8 + portrait * 0.8;
+  shake = Math.max(0, shake - dt * 2.6); const amp = (reduced ? 0.15 : 1) * (shake * shake * 0.16 + q * 0.012 + s.boost * 0.016 + sim.danger * sim.danger * 0.07), t = clock * 34;
+  const back = 9.8 - 0.9 * q + 1.3 * s.boost + portrait * 1.6, up = 1.8 + portrait * 0.8;
   cam.p.set(cam.x * 0.985 + Math.sin(t * 1.3) * amp, cam.y * 0.985 + up + Math.sin(t * 1.7 + 2) * amp, z + back);
   cam.t.set(cam.x * 0.94 + s.vx * 0.05, cam.y * 0.94 + 0.35 + s.vy * 0.04, z - 60);
   camera.position.copy(cam.p); if (sim.alive) threadCamera(s.s - back); camera.up.set(Math.sin(-cam.roll), Math.cos(cam.roll), 0); camera.lookAt(cam.t);
@@ -220,17 +235,20 @@ function frame(dt) {
   slowFor = Math.max(0, slowFor - dt);
   const want = !sim.alive ? 0.32 : slowFor > 0 ? 0.35 : 1; timeScale = damp(timeScale, want, want < timeScale ? 30 : 5, dt);
   const gdt = dt * timeScale;
-  const cmd = state === 'title' || dev?.bot ? botInput(sim, botIn) : state === 'play' && sim.alive ? input.sample(dt, sim) : idle;
-  sim.step(gdt, cmd); for (const ev of sim.events) handle(ev);
+  const cmd = state === 'title' || dev?.bot ? botInput(sim, botIn) : state === 'play' && sim.alive ? input.sample(dt, sim, camera) : idle;
+  if (!cinema.active) { sim.step(gdt, cmd); for (const ev of sim.events) handle(ev); }
+  if (cinema.active && !cinema.update(dt, camera)) sceneOver();
+  const seen = cinema.active ? cinema.actor : sim;                // what is drawn: the run, or the scene
   for (const m of marksLeft) if (state === 'play' && !m.done && sim.alive && sim.ship.s >= m.s + 1) { m.done = true; ui.toast('record', m.arc ? 'You passed them' : 'New best'); audio.handle({ type: 'record' }); }
-  const s = sim.ship, q = Math.min(1, (s.speed - 60) / 140);
+  const s = seen.ship, q = Math.min(1, (s.speed - 60) / 140);
 
   U.uTime.value += gdt; U.uShipS.value = s.s; U.uSpeed.value = q;
   U.uBend.value.set(2.6e-5 * Math.sin(s.s / 1500) + 1.4e-5 * Math.sin(s.s / 610 + 1), 2.2e-5 + 2.2e-5 * Math.sin(s.s / 1900 + 0.6));
-  U.uBoom.value.w = Math.max(0, U.uBoom.value.w);
-  world.update(gdt, sim); U.uShip.value.set(s.x, s.y, -(s.s - U.uBase.value));
+  U.uBoom.value.w = Math.max(0, U.uBoom.value.w); U.uBoost.value = s.boost;
+  if (!cinema.active) { U.uFire.value = damp(U.uFire.value, sim.alive ? sim.danger : sim.caught ? 1 : 0, 5, dt); cinema.tidy(sim); }
+  world.update(gdt, seen); U.uShip.value.set(s.x, s.y, -(s.s - U.uBase.value));
   U.uHead.value = damp(U.uHead.value, sim.alive ? 1 : 0, 8, dt);
-  ship.update(gdt, sim, U); fx.update(gdt, sim, U); placeCamera(dt); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+  ship.update(gdt, seen, U); fx.update(gdt, seen, U); if (!cinema.active) placeCamera(dt); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
 
   const f = post.final.uniforms, D = 900;
   vp.set(camera.position.x + U.uBend.value.x * D * D, camera.position.y + U.uBend.value.y * D * D, camera.position.z - D).project(camera); f.c.value.set(Math.min(1.1, Math.max(-0.1, vp.x * 0.5 + 0.5)), Math.min(1.1, Math.max(-0.1, vp.y * 0.5 + 0.5)));
@@ -241,11 +259,11 @@ function frame(dt) {
   post.render(scene, camera);
 
   if (state === 'play') {
-    const g = sim.nextGate; hud.dist = sim.stats.dist; hud.speed = s.speed; hud.arc = sim.arc; hud.shield = sim.shield; hud.align = sim.align; hud.tilt = g ? rollDiff(s.roll, g.rot) : 0; hud.gateIn = g ? (g.s - s.s) / s.speed : null; hud.best = bestNow;
+    const g = sim.nextGate; hud.dist = sim.stats.dist; hud.speed = s.speed; hud.arc = sim.arc; hud.fuel = sim.fuel; hud.boosting = sim.boosting; hud.dry = sim.dry; hud.lead = sim.lead; hud.danger = sim.danger; hud.shield = sim.shield; hud.align = sim.align; hud.tilt = g ? rollDiff(s.roll, g.rot) : 0; hud.gateIn = g ? (g.s - s.s) / s.speed : null; hud.best = bestNow;
     ui.hud(hud); hinted.update(); if (sim.alive) hero();
     if (!sim.alive && overAt && clock > overAt) { overAt = 0; finish(); }
   }
-  au.speed01 = q; au.arc = sim.arc; au.shield = sim.shield; au.alive = sim.alive; au.align = sim.align; au.height = s.y; au.turn = s.vx; au.roll = s.rollVel; audio.update(dt, au);
+  au.speed01 = q; au.arc = sim.arc; au.shield = sim.shield; au.alive = sim.alive; au.align = sim.align; au.height = s.y; au.boost = s.boost; au.danger = sim.danger; au.turn = s.vx; au.roll = s.rollVel; audio.update(dt, au);
 }
 const hud = {}, au = {};
 // Pictures for the share card. The best one is the ship lined up on a gate; without one, the instant before the crash.
@@ -264,6 +282,7 @@ async function boot() {
   ui = new UI({
     onStart: (m) => { audio.unlock(); start(m); }, onRetry: () => start(mode), onHome: toTitle, onPause: pause, onResume: resume,
     onMute: (b) => { audio.unlock(); audio.setMuted(b); store.set('muted', b); },
+    onSkip: () => { if (state === 'intro' || state === 'outro') cinema.skip(); },
     onShareImage: () => makeCard(frameShot || canvas, lastResult),
   });
   ui.show('loading'); ui.setMuted?.(audio.muted);
@@ -277,6 +296,8 @@ async function boot() {
   const maps = await buildHullTextures(small ? 512 : 1024, Math.min(8, renderer.capabilities.getMaxAnisotropy()), (p) => ui.progress(p * 0.8));
   U.uMapN.value = maps[0]; U.uMapC.value = maps[1];
   world = new World({ high: !small }); ship = new ShipView(); fx = new Fx(); scene.add(world.object, ship.object, fx.object);
+  cinema = new Cinema({ world, ship, fx, post, audio, ui, reduced }); scene.add(cinema.object);
+  audio.onCaption = (text, sec) => ui.caption?.(text, sec);
   input = new Input(canvas, { touchRoot: document.getElementById('ui') });
   resize(); addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 200));
   sim = new Sim({ seed: 1 }); world.reset(0, 1); world.update(0, sim); ui.progress(0.86);
@@ -290,7 +311,7 @@ async function boot() {
   addEventListener('pointerdown', () => audio.unlock(), { passive: true }); addEventListener('keydown', () => audio.unlock());
   post.final.uniforms.fade.value = 0; toTitle(); if (dev?.bot || params.has('go')) start('endless');
   last = performance.now(); requestAnimationFrame(tick);
-  if (dev) window.arc = { frame, start, toTitle, get sim() { return sim; }, get state() { return state; }, world, post, renderer, camera, U, ship, fx, audio, ui, quality, grab, get shot() { return frameShot; }, run(sec, dt = 1 / 60) { for (let t = 0; t < sec; t += dt) frame(dt); }, warp(sec, dt = 1 / 60) { const r = post.render; post.render = () => {}; for (let t = 0; t < sec; t += dt) frame(dt); post.render = r; } };
+  if (dev) window.arc = { frame, start, launch, escape, cinema, input, cam, toTitle, get sim() { return sim; }, get state() { return state; }, world, post, renderer, camera, U, ship, fx, audio, ui, quality, grab, get shot() { return frameShot; }, run(sec, dt = 1 / 60) { for (let t = 0; t < sec; t += dt) frame(dt); }, warp(sec, dt = 1 / 60) { const r = post.render; post.render = () => {}; for (let t = 0; t < sec; t += dt) frame(dt); post.render = r; } };
   window.READY = true;
 }
 boot();

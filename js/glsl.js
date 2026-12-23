@@ -18,6 +18,9 @@ export const U = {
   uAmbT:   { value: v3() }, uAmbB: { value: v3() },
   uLamp:   { value: v3() }, uAccent: { value: v3() }, uHull: { value: v3() },
   uHead:   { value: 1 },                 // headlight strength
+  uFire:   { value: 0 },                 // light of the fire behind the ship, 0..1 (sim.danger, eased)
+  uAlarm:  { value: 0 },                 // the emergency lighting's pulse, 0..1
+  uBoost:  { value: 0 },                 // sim.ship.boost
   uBoom:   { value: new THREE.Vector4(0, 0, 0, 0) },  // explosion light: xyz, w = strength
   uMapN:   { value: null },              // array: normal.xy, cavity, glow mask
   uMapC:   { value: null },              // array: albedo, roughness, metal, hue
@@ -45,7 +48,7 @@ export const GLSL_COMMON = /* glsl */`
   precision highp float;
   precision highp int;
   precision highp sampler2DArray;
-  uniform float uTime, uBase, uShipS, uSpeed, uFogD, uCore, uSpace, uHead;
+  uniform float uTime, uBase, uShipS, uSpeed, uFogD, uCore, uSpace, uHead, uFire, uAlarm, uBoost;
   uniform vec2 uBend;
   uniform vec3 uShip, uFogA, uFogB, uFogC, uKeyDir, uKey, uAmbT, uAmbB, uLamp, uAccent, uHull;
   uniform vec4 uBoom;

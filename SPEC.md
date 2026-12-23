@@ -9,6 +9,40 @@ Static site, no build step, ES modules, only dependency `vendor/three.module.min
 Pages and inside a sandboxed iframe (localStorage may throw, `window.open`, Web Share, device motion may be missing).
 Style: small modern plain JS, 2-space indent, short comments that explain why. No TypeScript, no frameworks.
 
+## The escape (version 2: this section wins over anything older below)
+You have just dropped a bomb into the reactor at the heart of the Arc. The radio shouts "You have to get out now!", and
+you run for it: 100,000 metres from the reactor to open space, with the fire behind you. Everything should feel urgent,
+huge and physical. Wall to wall it is a real place: cathedral-wide decks, 368 m from side wall to side wall.
+- **Wide open.** The ship flies anywhere in |x| <= BOUNDS.x (174), |y| <= BOUNDS.y (14). The side walls stand at |x| = WALL_X (184).
+  Scenery keeps out of the flight volume |x| < 184, |y| < 20 (rails and lamps start at |y| 20.8). Obstacles are in course.js only.
+- **Lanes.** 2 x LANES + 1 lanes of width LANE side by side; lane k is centred on x = k * LANE. Each lane is an independent
+  stream of patterns with its own random stream, its own golden path and its own pattern types, kept inside its own
+  72 m (nominal pose; moving parts may reach further only while they are still far off). So the player always
+  sees different ways ahead and picks one, and every lane can be flown from start to end. Two or three times per sector a
+  **bulkhead** crosses the whole hall at one distance: a wall in every lane with one slot in each, so sometimes you must thread.
+- **Boost** (Shift, right mouse button, a touch button, right trigger): `input.boost` held. speed = cruise * (1 + BOOST.gain * ship.boost).
+  Fuel burns in 3 s, refills by itself in 16 s; cells and threaded gaps refill it at once. Cells no longer charge the shield.
+- **The fire** follows `sim.lead` metres behind, a little faster than cruising speed. Boost wins ground. Lead 0: caught, the run ends.
+- **The way out** is at ESCAPE (100,000 m). The last sector is always the Breach and is called The Way Out. Nothing solid in its last 300 m.
+- **Order of sectors**: heart, foundry, spine, archive, intake, breach: from the reactor outwards, then round again.
+- **The ship is smaller**: SHIP 1.25 x 0.22 x 1.45 half sizes. Slot sizes follow from SHIP, so a level wing never fits an upright slot.
+
+New in sim: `ship.cruise, ship.boost (0..1), fuel (0..1), boosting, dry, lead (m), danger (0..1, over 0 when lead < BLAST.near), escaped`;
+`sim.caught` is set by main when the fire took the ship. Events: `boost {on}`, `empty`, `danger {on}`, `escape`, `milestone {dist}`,
+and `crash` with `look: 'blast'` when the fire catches up. `nextGate` only looks within 30 m to either side.
+Uniforms (glsl.js): `uFire` (light of the fire from behind, 0..1), `uAlarm` (pulse of the emergency lighting, 0..1), `uBoost`.
+
+States in main.js: loading, title, **intro**, play, pause, **outro**, over. `cinema.js` runs intro and outro: it owns the camera and an
+`actor` (the sim with its own `ship`) while `active`; the run is not stepped. The reactor set lies behind the start (s < 0), and the
+intro hands over in one continuous move to the chase camera at s = 0, x = 0, y = 0. Any key, click or tap skips it. Retry goes straight to flying.
+
+Audio additions: `audio.scene('intro'|'outro')`, `audio.cue(name)` for moments in a scene, `audio.say(id)` plays a radio line and calls
+`audio.onCaption(text, seconds)`; update() also gets `boost` and `danger`. Cues: `dive, release, fall, impact, alarm, ignite, launch, burst, finale`.
+Lines (js/radio.js, files in voice/): `drop, hit, out, behind, shield, km10, km25, km50, km75, km90, exit, clear, lost1, lost2, again`.
+UI additions: screens `intro` and `outro` (caption and a Skip hint only), `ui.caption(text, seconds)`, `ui.milestone(dist)`, hint `boost`,
+`hud()` also gets `fuel, boosting, dry, lead, danger`; result also has `escaped, fire, fastest, firstOut, quicker`.
+`input.sample(dt, sim, camera)`; the struct has `boost`.
+
 ## Space
 Course space: `s` forward metres, `x` right, `y` up. Render space: X=x, Y=y, Z = -(s - U.uBase.value).
 Roll `a` is radians, positive = counter-clockwise seen from behind the ship (three's rotation.z).
@@ -21,8 +55,9 @@ The ship is symmetric under a half turn: compare rolls modulo PI.
 | collide.js, course.js, sim.js, bot.js | game rules | yes |
 | glsl.js | shared uniforms `U`, `arcMaterial()`, lighting | no |
 | textures.js, world.js, post.js, main.js | hull rendering, scenery, post, loop | no |
+| cinema.js | the bomb and the escape: sets, camera, actors | no |
 | ship.js, fx.js | ship model, trails, shield, explosion, sparks, speed streaks | no |
-| audio.js | all sound, synthesised | no |
+| audio.js, radio.js | all sound, synthesised, and the recorded radio voice | no |
 | input.js, ui.js, share.js, index.html, css/style.css | controls, HUD, screens, share card | no |
 
 ## Obstacles
