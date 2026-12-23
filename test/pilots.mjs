@@ -11,11 +11,23 @@ import { Rng } from '../js/rng.js';
 
 // delay: seconds to notice. think: seconds between decisions. wander: metres the aim drifts. slip: share of turns
 // pressed wrong. miss: share of things not noticed until they are half a second away. care: metres of air they like
-// to have. nerve: how quickly they dare to boost. boost: 'never', 'clear' (when the way ahead is open), 'fear' (only when it burns).
+// to have. taste: metres they go out of their way for a slot that pays rather than a window (less than 0: the easy way, please).
+// nerve: how quickly they dare to boost. boost: 'never', 'clear' (when the way ahead is open), 'fear' (only when it burns).
 export const PILOTS = {
-  careless: { delay: 0.30, think: 0.34, wander: 0.85, jitter: 0.11, slip: 0.07, miss: 0.035, plan: 1.5, care: 0.7, nerve: 0.3, boost: 'fear' },
-  normal:   { delay: 0.25, think: 0.24, wander: 0.55, jitter: 0.08, slip: 0.03, miss: 0.015, plan: 1.8, care: 1.0, nerve: 0.25, boost: 'clear' },
-  good:     { delay: 0.21, think: 0.17, wander: 0.32, jitter: 0.05, slip: 0.008, miss: 0.006, plan: 2.1, care: 1.2, nerve: 0.5, boost: 'clear' },
+  careless: { delay: 0.30, think: 0.34, wander: 0.85, jitter: 0.11, slip: 0.07, miss: 0.035, plan: 1.5, care: 0.7, taste: -8, nerve: 0.3, boost: 'fear' },
+  normal:   { delay: 0.25, think: 0.24, wander: 0.55, jitter: 0.08, slip: 0.03, miss: 0.015, plan: 1.8, care: 1.0, taste: -2, nerve: 0.25, boost: 'clear' },
+  good:     { delay: 0.21, think: 0.17, wander: 0.32, jitter: 0.05, slip: 0.008, miss: 0.006, plan: 2.1, care: 1.2, taste: 4, nerve: 0.5, boost: 'clear' },
+  expert:   { delay: 0.18, think: 0.13, wander: 0.2, jitter: 0.035, slip: 0.003, miss: 0.002, plan: 2.3, care: 1.3, taste: 5, nerve: 0.6, boost: 'clear' },
+};
+
+// Looking for a quiet place: the pilot keeps to a strip `half` metres to each side of `at`, dodging what comes there.
+// Or does not look at all, and just holds the stick: see blind().
+export const STRIPS = {
+  'the middle of a lane': (lane) => ({ at: () => lane * LANE, half: 14 }),
+  'a lane border': (lane) => ({ at: () => (lane + 0.5) * LANE, half: 14 }),
+  'the side wall': (lane) => ({ at: () => (lane < 0 ? -1 : 1) * (BOUNDS.x - 14), half: 14 }),
+  'between two bays': (lane) => ({ at: () => (lane < 0 ? -2.5 : 2.5) * LANE, half: 14 }),
+  'a slow drift': (lane) => ({ at: (sim) => lane * LANE + (lane < 0 ? 1 : -1) * 6 * sim.time, half: 9 }),
 };
 
 const Q = Math.PI / 4, DT = 0.13, H = 1.5, NX = 35, NY = 19, NR = 4, PAD = 4;      // cells of 1.5 m; rolls 0, 45, 90, 135 degrees
@@ -31,6 +43,7 @@ export class Pilot {
     this.sim = sim; this.rng = new Rng(`pilot${seed}`); this.inp = makeInput(); this.inp.mode = 'stick';
     this.t = this.next = this.wx = this.wy = 0; this.press = null; this.open = false;
     this.known = new Map();                                         // prim: when it has sunk in
+    this.strip ??= null;
     this.edges = [sim.ship.s]; this.first = 0; this.layers = new Map(); this.x0 = null; this.route = [];
   }
   normal() { return Math.sqrt(-2 * Math.log(1 - this.rng.next())) * Math.cos(2 * Math.PI * this.rng.next()); }
@@ -67,7 +80,7 @@ export class Pilot {
     const key = `${prims.length}/${holes.length}`, had = this.layers.get(k);
     if (had?.key === key) return had;
     const first = Math.min(...holes.map((g) => g.s)), row = holes.filter((g) => g.s < first + 1);      // the next row of holes in sight
-    const cost = new Float32Array(SIZE), tight = new Uint8Array(PC), aim = new Map();
+    const keep = this.strip?.at(this.sim), cost = new Float32Array(SIZE), tight = new Uint8Array(PC), aim = new Map();
     const gap = (x, y, roll, hw, hh, far) => {
       let d = far;
       for (const q of prims) {
@@ -78,12 +91,12 @@ export class Pilot {
       return d;
     };
     for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) {
-      const x = x0 + i * H, y = Y0 + j * H, out = Math.abs(x) > BOUNDS.x;
-      let off = row.length ? 14 : 0, spot = null;                   // line up early, and aim for the middle
+      const x = x0 + i * H, y = Y0 + j * H, out = Math.abs(x) > BOUNDS.x, stray = this.strip ? Math.max(0, Math.abs(x - keep) - this.strip.half) : 0;
+      let off = row.length ? 18 : 0, spot = null;                   // line up early, and aim for the middle
       for (const g of row) {
         const c = Math.cos(g.rot), n = Math.sin(g.rot), dx = x - g.x, dy = y - g.y, along = dx * c + dy * n, side = dy * c - dx * n;
-        off = Math.min(off, Math.hypot(side, Math.max(0, Math.abs(along) - Math.max(0, g.halfLen - 3.5))));
-        if (Math.abs(side) <= 1.1 && Math.abs(along) < g.halfLen - 1.3) spot = { r: eighth(g.rot), x: x + side * n, y: y - side * c };
+        off = Math.min(off, Math.max(0, (g.worth ? 0 : this.taste) + Math.hypot(g.worth ? side : Math.max(0, Math.abs(side) - g.halfGap / 3), Math.max(0, Math.abs(along) - Math.max(0, g.halfLen - 3.5)))));
+        if (g.worth && Math.abs(side) <= 1.1 && Math.abs(along) < g.halfLen - 1.3) spot = { r: eighth(g.rot), x: x + side * n, y: y - side * c };
       }
       const free = prims.length ? gap(x, y, 0, 0, 0, RADIUS + 1.5) : 9;
       if (free < RADIUS + 0.1) tight[cell(0, i, j)] = 1;
@@ -91,7 +104,7 @@ export class Pilot {
         const at = spot?.r === r && free < RADIUS + 1 && gap(spot.x, spot.y, r * Q, SHIP.hw, SHIP.hh, 1.5) > 0.1 ? spot : null;
         const d = at ? this.care : free > RADIUS + 1.2 ? 9 : free < 0.1 ? -1 : gap(x, y, r * Q, SHIP.hw, SHIP.hh, 1.5);
         if (at) aim.set(cell(r, i, j), at);
-        cost[cell(r, i, j)] = (out ? 500 : 0) + 0.09 * off + (d < 0.12 ? 500 - 100 * Math.max(-1, d) : 3 * Math.max(0, this.care - d));
+        cost[cell(r, i, j)] = (out ? 500 : 0) + 4 * stray + 0.09 * off + (d < 0.12 ? 500 - 100 * Math.max(-1, d) : 3 * Math.max(0, this.care - d));
       }
     }
     const made = { key, cost, tight, aim, busy: prims.length > 0 }; this.layers.set(k, made);
@@ -135,8 +148,8 @@ export class Pilot {
       c = buf.back[m][c];
     }
     // Is this a moment to push the button?
-    const { sim } = this, some = this.open ? 0.03 : 0.35, fear = this.boost === 'fear';
-    this.open = this.boost === 'always' ? true : this.boost === 'never' ? false : (easy || fear && this.open) && sim.fuel > some && (!fear || sim.danger > 0) && (this.open || this.rng.chance(this.nerve));
+    const { sim } = this, some = this.open ? 0.03 : 0.35, burns = sim.danger > 0.1, fear = this.boost === 'fear' || burns;
+    this.open = this.boost === 'always' ? true : this.boost === 'never' ? false : (easy || fear && this.open || burns && this.rng.chance(0.3)) && sim.fuel > some && (this.boost !== 'fear' || sim.danger > 0) && (this.open || this.rng.chance(burns ? 0.6 : this.nerve));
   }
 
   // The two ends of the piece of route that the ship is on `sec` seconds from now.
@@ -169,8 +182,16 @@ export class Pilot {
   }
 }
 
-export function flight(seed, name, { to = ESCAPE, ...o } = {}) {
-  const { think, ...person } = { ...PILOTS[name], ...o }, sim = new Sim({ seed }), pilot = new Pilot(sim, seed, { ...person, think_: think });
+// Holds the stick and does nothing else, but takes the fire out of the bargain.
+export function blind(seed, { lane = 0, ax = 0, roll = 0, y = 0, startSector = 0 } = {}) {
+  const sim = new Sim({ seed, lane, startSector }), inp = makeInput(), s0 = sim.ship.s; inp.mode = 'stick';
+  sim.ship.y = y;
+  for (let i = 0; sim.alive && !sim.escaped; i++) { inp.ax = ax; inp.flip = roll === 2 && i === 0; inp.tapL = roll === 1 && i === 0; sim.lead = 600; sim.step(1 / 60, inp); }
+  return { dist: sim.stats.dist - s0, time: sim.time };
+}
+
+export function flight(seed, name, { to = ESCAPE, lane = 0, startSector = 0, ...o } = {}) {
+  const { think, ...person } = { ...PILOTS[name], ...o }, sim = new Sim({ seed, lane, startSector }), pilot = new Pilot(sim, seed, { ...person, think_: think });
   let where = null, near = 0, boosted = 0, blast = false;
   while (sim.alive && !sim.escaped && sim.ship.s < to) {
     sim.step(1 / 60, pilot.fly(1 / 60));

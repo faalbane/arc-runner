@@ -49,9 +49,11 @@ export const SECTORS = [
 
 const NUMERALS = ['', ' II', ' III', ' IV', ' V', ' VI', ' VII', ' VIII', ' IX', ' X'];
 // Sector number n (0, 1, 2 ...) loops over the six with a numeral for each lap. The last one before the way out
-// is always open to space: you can see where you are going.
+// is always open to space: you can see where you are going. On the lap before it the Breach and the White Archive
+// change places, so that the last thing before open space is white and shut in.
 export const LAST = ESCAPE / SECTOR_LEN - 1;
 export function sectorInfo(n) {
-  const k = SECTORS.length, lap = Math.floor(n / k), index = n === LAST ? k - 1 : ((n % k) + k) % k, def = SECTORS[index];
+  const k = SECTORS.length, lap = Math.floor(n / k), at = ((n % k) + k) % k, late = lap === Math.floor((LAST - 1) / k) && n < LAST;
+  const index = n === LAST ? k - 1 : late && at === k - 1 ? 3 : late && at === 3 ? k - 1 : at, def = SECTORS[index];
   return { def, index, lap, title: n === LAST ? 'The Way Out' : def.name + (NUMERALS[lap] ?? ` ${lap + 1}`) };
 }

@@ -13,10 +13,12 @@ export const SHIP = { hw: 1.25, hh: 0.22, hl: 1.45 };
 
 // The Arc is a hall far wider than it is high. It is filled lane by lane: LANES to each side of the middle one,
 // every lane with its own obstacles and its own way through. Lanes are not walls: fly from one to the next at will.
-export const LANE = 72, LANES = 2;
+export const LANE = 72, LANES = 7;
+// The hall is three bays wide, five lanes each, centred on x = -BAY, 0, BAY. Arcades of giant columns part them.
+export const BAY = 5 * LANE;
 // How far the ship may travel from the centre line. Beyond it stand the side walls, their inner face at WALL_X.
-export const BOUNDS = { x: 180, y: 14 };
-export const WALL_X = 184;
+export const BOUNDS = { x: 541, y: 14 };
+export const WALL_X = 544;
 
 // The way out. Reach it and you have escaped.
 export const ESCAPE = 100000;
@@ -41,7 +43,10 @@ export const BOOST = { gain: 0.5, up: 0.16, down: 0.4, burn: 1 / 3, regen: 1 / 1
 
 // The fire behind. It starts `lead` metres back and gains on a cruising ship, by close[0] m/s at first and nearly
 // close[1] in the end. A lead over `most` is not banked. Under `near` metres it can be seen, felt and heard.
-export const BLAST = { lead: 600, most: 600, close: [3.5, 34], near: 460 };
+// Now and then it flares up towards the end of a sector: for `last` seconds it comes on until it is only to[0] metres
+// back, to[1] late in the run, and for as long again it falls back by `ebb` m/s. The open gateway that follows is the
+// place to boost away from it.
+export const BLAST = { lead: 600, most: 600, close: [4, 34], near: 460, flare: { chance: 0.36, before: [3.2, 6.5], last: 3, pull: 1.1, ebb: 55, to: [215, 150] } };
 
 export const SECTOR_LEN = 4000;                  // twenty-five of them to the way out
 export const REBASE = 4096;   // render-space origin shift; every repeating length must divide this

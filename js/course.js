@@ -5,55 +5,55 @@
 // the obstacles around it. An obstacle that would come within the margin of the ship as it flies that path is
 // dropped, so every lane can be flown from start to end. Nothing a lane builds leaves its own strip, so no lane
 // can block the path of another. Twice per sector a bulkhead, now and then a double one, crosses all of them at one distance.
+// Every wall has several ways through (walls.js); the golden path takes one of them, and not always the easy one.
+// Between the bays of the hall, and along its side walls, stand arcades: streams of columns of their own.
 //
 // The lane that is furthest behind always grows next. That keeps the list of patterns in order of both id and
 // s0, and makes a course the same whoever asks for it, and however far ahead.
-import { SHIP, LANE, LANES, WALL_X, SECTOR_LEN, ESCAPE, speedAt, lateralMax } from './config.js';
+import { SHIP, LANE, LANES, BAY, WALL_X, SECTOR_LEN, ESCAPE, speedAt, lateralMax } from './config.js';
 import { Rng, hashSeed } from './rng.js';
 import { sectorInfo, LAST } from './sectors.js';
 import { primClearance, rollDiff, reachS } from './collide.js';
+import { TALL, PATH, opening, offer, fence, comb, needs, lift, raise } from './walls.js';
 
 const PI = Math.PI, Q = PI / 4, UP = PI / 2;
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 const HALF = LANE / 2;              // a lane builds this far to either side of its middle
-const TALL = 90;                    // walls and pillars run this far up and down: past floor and ceiling
 const RUN_IN = 300;                 // empty start of a run
-const RUN_OUT = 300;                // nothing solid this close to the way out
+const RUN_OUT = 1700;               // nothing solid this close to the way out: it can be seen growing
 const CLEAR_AFTER = 200;            // empty after a gateway
 const CLEAR_BEFORE = 160;           // empty before the next one
 const MAX_PRIMS = 88;               // per pattern
-const PATH = { x: 18.5, y: 8.8 };   // the golden path stays this close to the middle of its lane
+const PIER = 5.4;                   // half the depth of a column of an arcade, foot and all
 const PATH_LOAD = 0.45;             // share of the ship's sideways speed the golden path may use
 const SHIP_R = Math.hypot(SHIP.hw, SHIP.hh);
-// The door a slot is cut into: a square plate that turns with the slot, over a square hole in the wall behind it.
-// Turned by any angle it covers the hole, and with the path at its limit its corners still stay in the lane.
-const DOOR = (HALF - PATH.x) / Math.SQRT2 - 0.1, HOLE = DOOR / Math.SQRT2 - 0.05;
 
 // 0 at the start, towards 1 with distance. Speed keeps rising too, so laps never repeat in feel.
-export const difficultyAt = (s) => 1 - Math.exp(-Math.max(0, s) / 10000);
+export const difficultyAt = (s) => 1 - Math.exp(-Math.max(0, s) / 13000);
 // Least gap between the golden path's ship box and any obstacle.
 export const marginAt = (s) => lerp(0.55, 0.28, difficultyAt(s));
 
-// What each sector builds with.
+// What each sector builds with. pier: the columns between the bays.
 const LOOKS = {
-  intake:  { block: ['panel', 'panel', 'panel', 'hazard'], bar: 'column', post: 'hazard', girder: 'beam', wall: 'panel', cap: 'hazard', slab: 'panel', round: true },
-  spine:   { block: ['greeble', 'greeble', 'panel'], bar: 'greeble', post: 'rib', girder: 'beam', wall: 'greeble', cap: 'panel', slab: 'greeble', round: false },
-  foundry: { block: ['rib', 'rib', 'hazard'], bar: 'rib', post: 'hazard', girder: 'rib', wall: 'rib', cap: 'hazard', slab: 'rib', round: true },
-  archive: { block: ['mono'], bar: 'mono', post: 'mono', girder: 'mono', wall: 'mono', cap: 'panel', slab: 'mono', round: false },
-  breach:  { block: ['panel', 'greeble'], bar: 'panel', post: 'rib', girder: 'beam', wall: 'panel', cap: 'greeble', slab: 'greeble', round: false },
-  heart:   { block: ['mono', 'mono', 'greeble'], bar: 'mono', post: 'rib', girder: 'mono', wall: 'mono', cap: 'rib', slab: 'mono', round: false },
+  intake:  { block: ['panel', 'panel', 'panel', 'hazard'], bar: 'column', post: 'hazard', girder: 'beam', wall: 'panel', cap: 'hazard', slab: 'panel', pier: 'column', round: true },
+  spine:   { block: ['greeble', 'greeble', 'panel'], bar: 'greeble', post: 'rib', girder: 'beam', wall: 'greeble', cap: 'panel', slab: 'greeble', pier: 'column', round: false },
+  foundry: { block: ['rib', 'rib', 'hazard'], bar: 'rib', post: 'hazard', girder: 'rib', wall: 'rib', cap: 'hazard', slab: 'rib', pier: 'rib', round: true },
+  archive: { block: ['mono'], bar: 'mono', post: 'mono', girder: 'mono', wall: 'mono', cap: 'panel', slab: 'mono', pier: 'mono', round: false },
+  breach:  { block: ['panel', 'greeble'], bar: 'panel', post: 'rib', girder: 'beam', wall: 'panel', cap: 'greeble', slab: 'greeble', pier: 'greeble', round: false },
+  heart:   { block: ['mono', 'mono', 'greeble'], bar: 'mono', post: 'rib', girder: 'mono', wall: 'mono', cap: 'rib', slab: 'mono', pier: 'mono', round: false },
 };
 
 // Pattern weights per sector. `open` is the pattern a sector introduces itself with, in the middle lane, on the first lap.
+// `rots`: the angles its slots stand at. `soft`: the easy ways through its walls.
 const MIX = {
-  heart:   { open: 'lasers',    w: { lasers: 3.5, iris: 2.5, corkscrew: 1.5, rotor: 1.5 },    rots: [0, UP, Q, -Q] },
-  foundry: { open: 'rotor',     w: { rotor: 2.5, pistons: 3, slit: 2, blocks: 1.5 },          rots: [0, UP, UP, Q, -Q] },
-  spine:   { open: 'knife',     w: { slit: 2.5, pillars: 2.5, knife: 2.5, beams: 2 },         rots: [0, UP] },
-  archive: { open: 'monoliths', w: { monoliths: 3.5, corkscrew: 2, slit: 2, beams: 1.5 },     rots: [0, UP, UP, Q, -Q] },
-  intake:  { open: 'blocks',    w: { blocks: 3, pillars: 2.5, beams: 2, slit: 2.5, iris: 1 }, rots: [0, UP, Q, -Q] },
-  breach:  { open: 'debris',    w: { debris: 3.5, slit: 3, knife: 1.5 },                      rots: [Q, -Q, Q, -Q, UP] },
+  heart:   { open: 'lasers',    w: { lasers: 3.5, iris: 2.5, corkscrew: 1.5, rotor: 1.5 },    rots: [0, UP, Q, -Q],       soft: { window: 5, open: 1, low: 1, hang: 1, broken: 0.6 } },
+  foundry: { open: 'rotor',     w: { rotor: 2.5, pistons: 3, slit: 2, blocks: 1.5 },          rots: [0, UP, UP, Q, -Q],   soft: { window: 4, low: 2, hang: 2, broken: 1, open: 0.5 } },
+  spine:   { open: 'knife',     w: { slit: 2.5, pillars: 2.5, knife: 2.5, beams: 2 },         rots: [0, UP],              soft: { window: 5, open: 1.6, low: 1, hang: 1, broken: 0.6 } },
+  archive: { open: 'monoliths', w: { monoliths: 3.5, corkscrew: 2, slit: 2, beams: 1.5 },     rots: [0, UP, UP, Q, -Q],   soft: { window: 4, open: 2, low: 2, hang: 0.6, broken: 0.4 } },
+  intake:  { open: 'blocks',    w: { blocks: 3, pillars: 2.5, beams: 2, slit: 2.5, iris: 1 }, rots: [0, UP, Q, -Q],       soft: { window: 4, low: 1.6, hang: 1.2, broken: 1.5, open: 0.8 } },
+  breach:  { open: 'debris',    w: { debris: 3.5, slit: 3, knife: 1.5 },                      rots: [Q, -Q, Q, -Q, UP],   soft: { broken: 5, window: 2, low: 1.4, hang: 1.2, open: 1 } },
 };
 
 // ---------------------------------------------------------------------------------------- golden path
@@ -122,32 +122,33 @@ class Path {
 
 // ----------------------------------------------------------------------------------- pattern builder
 
-// How the leaves of a door slide shut.
-const doors = (rng, v, d) => ({ side: rng.range(13, 18), end: 10, range: v * lerp(1.6, 1.15, d) });
-
 const at = { x: 0, y: 0, roll: 0, turning: false };
 // Half the width and height that a turned prim takes up.
 const wide = (q) => Math.abs(q.hx * Math.cos(q.rot)) + Math.abs(q.hy * Math.sin(q.rot));
 const high = (q) => Math.abs(q.hx * Math.sin(q.rot)) + Math.abs(q.hy * Math.cos(q.rot));
 
 class Builder {
-  constructor(lane, type, rng, s0, lo, hi, { easy = null, bulk = null } = {}) {
+  constructor(lane, type, rng, s0, lo, hi, { easy = 0, bulk = null } = {}) {
     this.lane = lane; this.course = lane.course; this.path = lane.path; this.type = type; this.rng = rng;
     this.L = lane.L; this.R = lane.R;                // the strip it may build in
     this.s0 = s0; this.hi = hi; this.easy = easy; this.bulk = bulk;
     this.v = speedAt(s0 + 1000);                     // a little fast, so times err on the kind side
     this.pitch = Math.max(14, 0.1 * this.v);         // from one pickup of a run to the next
     // Lanes are not equally hard at the same place. The harder ones pay better.
-    this.heat = bulk || easy ? 0 : rng.pick([-0.16, -0.05, 0.05, 0.16]);
-    this.d = clamp(difficultyAt(s0) + this.heat, 0, 1);
+    this.heat = bulk || easy ? 0 : this.course.heatAt(lane.k, s0);
+    this.d = clamp(difficultyAt(s0) + 0.16 * this.heat, 0, 1);
+    // Dense or open: how far apart the rows stand, and the share of loose pieces that stand, and that are missing.
+    this.pace = 1 - 0.12 * this.heat; this.fill = 1 + 0.35 * this.heat; this.thin = 1 - 0.7 * this.heat;
+    this.margin = marginAt(s0);
+    this.edge = lane.edge;                           // openings keep this far from its borders
     this.info = sectorInfo(this.course.sectorAt(s0));
     this.looks = LOOKS[this.info.def.id];
-    this.rots = MIX[this.info.def.id].rots;
+    this.rots = MIX[this.info.def.id].rots; this.soft = Object.entries(MIX[this.info.def.id].soft);
     this.prims = []; this.gates = []; this.cells = [];
     this.dropped = 0;                                // structural pieces lost to the margin (should stay 0)
     this.blocked = false;                            // ends with something that hid the view
     // Where the first obstacle's front may stand.
-    this.runUp = bulk ? 1 : lane.blocked ? 1.3 : lerp(1.15, 0.85, this.d);
+    this.runUp = bulk ? 1 : lane.blocked ? 1.5 : lerp(1.25, 1.05, this.d);
     this.front = Math.max(lo, s0 + this.m(this.runUp));
     this.free = s0;                                  // the ship has room to turn from here on
     this.path.add([{ s: s0, x: this.x, y: this.y }]);
@@ -159,7 +160,7 @@ class Builder {
   reach(sec) { return 0.96 * PATH_LOAD * lateralMax(this.v) * Math.max(0, sec) / 1.5; }
   between(a, b) { return lerp(a, b, this.d); }
   // Time between holes that need aiming. Longer after a wall, since the next one was hidden behind it.
-  gateTime(wall) { return wall ? this.between(1.75, 1.22) : this.between(1.6, 0.8); }
+  gateTime(wall) { return wall ? this.between(1.9, 1.5) : this.between(1.7, 1.05); }
   full(n = 1) { return this.prims.length + n > MAX_PRIMS; }
 
   // A place to go next: at most `far`, at least `near` away, inside the path bounds.
@@ -215,9 +216,11 @@ class Builder {
     this.prims.push(p);
     return true;
   }
-  // The same for loose pieces, which must not grow into each other either.
+  // The same for loose pieces, which must not grow into each other either, nor into the columns between the bays.
   scatter(p) {
     const px = wide(p), py = high(p);
+    for (const a of this.lane.sides) if (Math.abs(this.lane.cx + p.x - a.x) < px + a.hx && this.course.stations(a, this.course.sectorAt(p.s)).some((e) => Math.abs(e - p.s) < p.hs + PIER + 0.5)) return false;
+    for (const g of this.gates) if (Math.abs(g.s - p.s) < p.hs + this.m(0.45)) return false;       // nor in front of a gate
     for (const q of this.prims) {
       if (Math.abs(q.s - p.s) < q.hs + p.hs && Math.abs(q.x - p.x) < wide(q) + px && Math.abs(q.y - p.y) < high(q) + py) return false;
     }
@@ -241,23 +244,15 @@ class Builder {
     }
     return ends;
   }
-  // A wall across the lane from floor to ceiling with a square hole in it.
-  frame(s, x, y, hole, hs, look) {
-    const o = { gate: true };
-    this.put(this.slab(s, this.L, x - hole, -TALL, TALL, hs, look, o), true);
-    this.put(this.slab(s, x + hole, this.R, -TALL, TALL, hs, look, o), true);
-    this.put(this.slab(s, x - hole, x + hole, y + hole, TALL, hs, look, o), true);
-    this.put(this.slab(s, x - hole, x + hole, -TALL, y - hole, hs, look, o), true);
-  }
-
-  gate(s, x, y, rot, halfLen, halfGap, kind = 'slit') {
-    const g = { id: this.course.gateId++, lane: this.lane.k, s, x, y, rot, halfLen, halfGap, kind, from: s };   // from: where the hole begins
+  // A hole to thread, or just to pass: `u`, `v` are its half sizes along `rot` and across.
+  gate(s, { x, y, rot, u, v, kind, worth, bare = null }) {
+    const g = { id: this.course.gateId++, lane: this.lane.k, s, x, y, rot, halfLen: u, halfGap: v, kind, worth, bare, from: s };   // from: where the hole begins
     this.gates.push(g);
     return g;
   }
 
   // Is there a run of pickups here? More often where it is hard.
-  treat(p) { return this.rng.chance(p * (1 + 2 * this.heat)); }
+  treat(p) { return this.rng.chance(p * (1 + 0.32 * this.heat)); }
   // A run of pickups on the golden path that ends at `s`.
   cellRun(s, n = this.rng.int(4, 8)) {
     for (let k = n - 1; k >= 0; k--) {
@@ -285,36 +280,59 @@ class Builder {
     this.free = b + this.m(0.02);
   }
 
-  // A wall across the lane with one slot, cut into a door plate of four pieces that turn with it: two leaves
-  // beside it and two caps in line with it, in another look, so the slot's angle can be read from far away.
-  // `open`: the pieces slide shut on arrival. `dial`: the plate turns, and stops being wrong at `s`.
-  slot(s, x, y, rot, halfLen, halfGap, hs, { open = null, dial = 0 } = {}) {
-    const ux = Math.cos(rot), uy = Math.sin(rot), L = this.looks;
-    const v = (DOOR + halfGap) / 2, u = (DOOR + halfLen) / 2;
-    const move = (dx, dy) => open ? { type: 'slide', dx, dy, range: open.range } : dial ? { type: 'spin', rate: dial, cx: x, cy: y } : null;
-    for (const k of [-1, 1]) {
-      this.put(this.prim(s, x - uy * k * v, y + ux * k * v, hs, DOOR, (DOOR - halfGap) / 2, L.wall,
-        { rot, gate: true, motion: move(-uy * k * open?.side, ux * k * open?.side) }), true);
-      this.put(this.prim(s, x + ux * k * u, y + uy * k * u, hs, (DOOR - halfLen) / 2, halfGap, L.cap,
-        { rot, gate: true, motion: move(ux * k * open?.end, uy * k * open?.end) }), true);
-    }
-    // The wall behind is a little thinner, so the plate stands proud of it.
-    this.frame(s, x, y, HOLE, hs - 0.4, L.wall);
-    return this.gate(s, x, y, rot, halfLen, halfGap);
+  // A wall at `s`. The golden path goes to the first opening of the list, and through it.
+  wall(s, hs, list, { turn = false, near = 4, far = 11, to = null, more = null } = {}) {
+    const gold = list[0], time = (s - hs - this.free) / this.v - 0.12, from = this.free;
+    to ??= this.hop(near, Math.min(far, this.reach(time)), PATH.x, Math.min(PATH.y, lift(gold)));
+    this.settle(s, hs, to.x, to.y);
+    if (gold.worth || this.rng.chance(0.6)) this.turn(gold.rot, s - hs - SHIP.hl, from);      // through a window at any roll
+    raise(this, s, hs, to, list, { turn, more });
   }
+  // A fence whose gaps all want one roll fills part of the lane. Beside it there is a way at another angle, or an easy one.
+  fence(s, hs, to, rot, gap, w, bar) {
+    const { rng } = this, upright = rot === UP, pitch = 2 * w + gap, L = this.L + this.edge[0] + 1, R = this.R - this.edge[1] - 1;
+    let l, r;
+    if (upright) {
+      const n = Math.max(2, Math.round(rng.range(20, 27) / pitch)), most = Math.min(n, Math.floor((to.x - gap / 2 - L) / pitch));
+      l = rng.int(Math.max(0, Math.min(most, n - Math.floor((R - to.x - gap / 2) / pitch))), most); r = n - l;
+    } else { const n = rng.range(20, 26); l = clamp(rng.range(0.25, 0.75) * n, n - (R - to.x), to.x - L); r = n - l; }
+    const beside = offer(this, { ways: rng.int(2, 3) }).filter((o) => !o.worth || Math.abs(rollDiff(o.rot, rot)) > 0.1);
+    if (beside.length === 0) beside.push(opening(this, 'window'));
+    this.lane.slotRot = rot;
+    raise(this, s, hs, to, [fence(rot, gap, w, l, r, bar), ...beside]);
+  }
+  // Doors that slide shut as you come, each in its own time.
+  shut(o, early = 1.7) { o.iris = { range: this.m(this.rng.range(0.55, early)), travel: this.rng.range(2.6, 4.4) }; return o; }
 
-  doors() { return doors(this.rng, this.v, this.d); }
+  // Nobody gets far by flying straight on: a line through the lane that has been open for long gets something in its way.
+  stop() {
+    const { lane, rng, looks } = this, from = this.front + 6, to = this.path.last.s;
+    if (to - from < 20) return;
+    for (const p of this.prims) lane.close(p);
+    const open = [...lane.closed].map((s, i) => ({ i, t: (to - s) / this.v + rng.next() })).filter((e) => e.t > 4.5).sort((p, q) => q.t - p.t);
+    for (const { i } of open) {
+      if (this.full()) break;
+      if (lane.closed[i] > from) continue;                             // a neighbour's piece has closed it already
+      const [x, y] = lane.cell(i), rock = this.type === 'debris';
+      for (let k = 0; k < 5; k++) {
+        const h = rng.range(1.9, 3) - 0.15 * k;
+        const p = this.prim(rng.range(from, to), this.keep(x, h), y, rock ? h * 0.75 : h, h, h, rock ? 'rock' : rng.pick(looks.block), rock ? { kind: 'disc', shape: 'rock' } : {});
+        if (this.scatter(p)) { lane.close(p); break; }
+      }
+    }
+  }
 
   finish() {
     let s1 = Math.max(this.s0, this.path.last.s);
     for (const p of this.prims) s1 = Math.max(s1, p.s + p.hs + SHIP.hl);
     this.path.add([{ s: s1 + 0.01, x: this.x, y: this.y }]);
     this.gates.sort((a, b) => a.s - b.s); this.cells.sort((a, b) => a.s - b.s);
+    for (const p of this.prims) this.lane.close(p);
     // From the lane's own space to the hall's.
     const { cx, k } = this.lane;
     for (const p of this.prims) { p.x += cx; if (p.motion?.type === 'spin') p.motion.cx += cx; }
     for (const g of this.gates) g.x += cx;
-    for (const c of this.cells) { c.x += cx; c.s += (k + LANES) * 0.01; }      // no two pickups at the same distance
+    for (const c of this.cells) { c.x += cx; c.s += (k + LANES) * 0.003; }     // no two pickups at the same distance
     return { s0: this.s0, s1, prims: this.prims, gates: this.gates, cells: this.cells };
   }
 }
@@ -322,17 +340,10 @@ class Builder {
 // ------------------------------------------------------------------------------------------ patterns
 // Each takes a Builder and returns nothing.
 
-// Which roll the next slot asks for. Mostly not the same as the last one, so the player keeps turning.
-function nextRot(b) {
-  let r;
-  do r = b.rng.pick(b.rots); while (Math.abs(rollDiff(r, b.lane.slotRot)) < 0.1 && !b.rng.chance(0.2));
-  return (b.lane.slotRot = r);
-}
-
 // A city of cubes on a lattice. Streets run straight through it and get blocked one after the other: the
 // street you are in is always the next one to close.
 function blocks(b) {
-  const { rng, d, looks } = b, beat = b.easy ? 1.45 : b.between(1.02, 0.76), gx = 8.5, gy = 7;
+  const { rng, d, looks } = b, beat = b.easy ? 1.5 : b.between(1.1, 0.9) * b.pace, gx = 8.5, gy = 7;
   const n = b.easy ? 4 : rng.int(4, 5), reach = b.reach(beat), x0 = b.x, y0 = b.y;
   b.turn(0, b.front);
   const rows = [], pts = [];
@@ -359,7 +370,7 @@ function blocks(b) {
   for (const r of rows) cube(r.s, r.x + rng.range(-0.6, 0.6), r.y + rng.range(-0.6, 0.6), rng.range(2.6, 3.7));
   // Then the rest of the city, in random order, so that a full budget thins it evenly. In reach the cubes
   // keep to the lattice, right up to the borders of the lane. Above and below they grow into giants.
-  const fill = b.easy ? 0.18 : b.between(0.33, 0.42), lots = [];
+  const fill = b.easy ? [0, 0.24, 0.16][b.easy] : b.between(0.33, 0.42) * b.fill, lots = [];
   for (const r of rows) {
     const near = () => r.s + rng.range(-0.3, 0.3) * gap;
     for (let i = -7; i <= 7; i++) for (let j = -3; j <= 3; j++) {
@@ -368,13 +379,14 @@ function blocks(b) {
       lots.push({ k: rng.next(), s: near(), x: cx, y: cy, inner: true, h: rng.weighted([[rng.range(1.5, 2.1), 3], [rng.range(2.2, 3.2), 5], [rng.range(3.3, 4.2), 2]]) });
     }
     if (rng.chance(0.4)) lots.push({ k: 0, s: r.s + 0.5 * gap, x: x0 + (rng.int(-3, 2) + 0.5) * gx, y: y0 + (rng.int(-2, 1) + 0.5) * gy, h: rng.range(7, 7.6) });
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < (b.easy ? 2 : 4); k++) {
       const far = rng.next();
       lots.push({ k: rng.next() * 0.8, s: near(), x: rng.range(-HALF, HALF), y: rng.sign() * (27 + 26 * far), h: k === 0 ? rng.range(8, 11) : 3 + 5 * far * rng.next() + rng.range(0, 1.5) });
     }
   }
   lots.sort((p, q) => p.k - q.k);
   for (const c of lots) {
+    if (b.full(18)) break;
     const sway = c.inner && d > 0.45 && rng.chance(0.18);          // later, some of the city moves
     cube(c.s, c.x, c.y, c.h, {
       rot: rng.chance(0.12) ? Q : 0,
@@ -435,10 +447,15 @@ function slalom(b, o) {
     else if (r.ax === 'y' && i > 0) b.turn(0, r.s - r.hs - SHIP.hl, from);
   });
   for (const r of rows) {
+    if (r.narrow) {
+      b.fence(r.s, r.hs, r, r.ax === 'x' ? UP : 0, r.gap, r.w, o.rod);
+      if (b.treat(0.55)) b.cellRun(r.s - r.hs - 8);
+      continue;
+    }
     const flat = r.ax === 'y', [x0, x1] = flat ? b.posts(r.s, r.hs, b.looks.post) : [b.L, b.R];
     for (let k = -14; k < 14; k++) {
       const pos = r.p + (k + 0.5) * r.pitch, beside = k === 0 || k === -1;   // one of these closes the last gap
-      if (!r.narrow && !beside && rng.chance(o.miss ?? 0.18)) continue;
+      if (!beside && rng.chance((o.miss ?? 0.18) * b.thin)) continue;
       let p;
       if (flat) { if (Math.abs(pos) > 40) continue; p = o.girder(r, x0, x1, pos); }
       else {
@@ -447,33 +464,25 @@ function slalom(b, o) {
         if (e - a < 0.5) continue;
         p = o.bar(r, (a + e) / 2, (e - a) / 2);
       }
-      p.gate = r.narrow;
       b.put(p, beside);
-    }
-    if (r.narrow) {
-      for (let k = -8; k <= 8; k++) {
-        const pos = r.p + k * r.pitch, own = k === 0;
-        if (flat) { if (Math.abs(pos) < 13.5) b.gate(r.s, own ? r.x : 0, pos, 0, HALF - 3 - (own ? Math.abs(r.x) : 0), r.gap / 2, 'gap'); }
-        else if (Math.abs(pos) + r.gap / 2 < HALF) b.gate(r.s, pos, own ? r.y : 0, UP, own ? 14 : 16, r.gap / 2, 'gap');
-      }
-      if (b.treat(0.55)) b.cellRun(r.s - r.hs - 8);
     }
   }
   if (b.cells.length === 0 && b.treat(0.4)) b.cellRun(rng.pick(rows).s);
 }
-// Full-height bars and lane-wide girders for the slalom, round or square.
+// Full-height bars and lane-wide girders for the slalom, round or square, and the bars of its fences.
 const shapes = (b, round) => ({
-  bar: (r, x, w) => { const cyl = round && !r.narrow; return b.prim(r.s, x, 0, cyl ? Math.min(r.hs, w) : r.hs, w, 160, b.looks.bar, { shape: cyl ? 'cylY' : 'box' }); },
-  girder: (r, x0, x1, y) => { const cyl = round && !r.narrow; return b.prim(r.s, (x0 + x1) / 2, y, cyl ? Math.min(r.hs, r.w) : r.hs, (x1 - x0) / 2, r.w, b.looks.girder, { shape: cyl ? 'cylX' : 'box' }); },
+  bar: (r, x, w) => b.prim(r.s, x, 0, round ? Math.min(r.hs, w) : r.hs, w, 160, b.looks.bar, { shape: round ? 'cylY' : 'box' }),
+  girder: (r, x0, x1, y) => b.prim(r.s, (x0 + x1) / 2, y, round ? Math.min(r.hs, r.w) : r.hs, (x1 - x0) / 2, r.w, b.looks.girder, { shape: round ? 'cylX' : 'box' }),
+  rod: (s, hs, x, y, hx, hy, upright) => b.prim(s, x, y, hs, hx, hy, upright ? b.looks.bar : b.looks.girder),
 });
 
 function pillars(b) {
   const { rng, looks, info } = b, round = looks.round && rng.chance(0.7), slab = !round && rng.chance(0.4);
   slalom(b, {
-    axis: 'x', rows: b.easy ? 4 : rng.int(5, 7), beat: b.easy ? 1.45 : b.between(1.0, 0.76), step: b.easy ? [6.2, 7.4] : undefined,
+    axis: 'x', rows: b.easy ? 4 : rng.int(5, 7), beat: b.easy ? 1.5 : b.between(1.1, 0.95) * b.pace, step: b.easy ? [6.2, 7.4] : undefined,
     narrow: b.easy ? 0 : b.between(0.3, 0.45), must: !b.easy && info.def.id === 'spine',
     swap: b.d > 0.5 && rng.chance(0.35),
-    hs: () => slab ? rng.range(3, 5) : rng.range(1.6, 3), slim: b.between(2.36, 1.9), wide: [3.6, 4.6], gap: b.easy ? [9.4, 11] : [6.2, 8],
+    hs: () => slab ? rng.range(3, 5) : rng.range(1.6, 3), slim: b.between(2.36, 1.9), wide: [3.6, 4.6], gap: b.easy ? [9.6, 11] : [6.2, 8],
     ...shapes(b, round),
   });
 }
@@ -481,7 +490,7 @@ function pillars(b) {
 function beams(b) {
   const { rng, looks } = b;
   slalom(b, {
-    axis: 'y', rows: b.easy ? 4 : rng.int(5, 6), beat: b.easy ? 1.45 : b.between(1.0, 0.76),
+    axis: 'y', rows: b.easy ? 4 : rng.int(5, 6), beat: b.easy ? 1.5 : b.between(1.1, 0.95) * b.pace,
     narrow: b.easy ? 0 : b.between(0.25, 0.4), swap: !b.easy && b.d > 0.15 && rng.chance(0.45), miss: 0.3,
     hs: () => rng.range(1.2, 2.6), slim: b.between(2.36, 1.75), wide: [3.4, 4.4], gap: [6.8, 8.6],
     ...shapes(b, looks.round && rng.chance(0.4)),
@@ -492,13 +501,14 @@ function beams(b) {
 function monoliths(b) {
   const { rng } = b, tops = rng.range(0, 6);
   slalom(b, {
-    axis: 'x', rows: rng.int(5, 6), beat: b.between(1.25, 0.95), narrow: b.between(0.45, 0.6), must: true, miss: 0.08,
+    axis: 'x', rows: rng.int(5, 6), beat: b.between(1.3, 1.1) * b.pace, narrow: b.between(0.45, 0.6), must: true, miss: 0.08,
     hs: () => b.m(rng.range(0.09, 0.15)), slim: b.between(2.36, 1.95), wide: [1.5, 2.1], gap: [8.6, 10],
     bar: (r, x, w) => {
       // The skyline rolls, but never drops low enough to fly over.
       const top = 24 + 26 * Math.abs(Math.sin(x * 0.09 + tops)) + rng.range(0, 10), foot = 24 + rng.range(0, 30);
       return b.prim(r.s, x, (top - foot) / 2, r.hs, w, (top + foot) / 2, 'mono');
     },
+    rod: (s, hs, x, y, hx, hy) => b.prim(s, x, y, hs, hx, hy, 'mono'),
   });
   // Fallen shelves lying across the aisles, from one side of the lane.
   const seen = new Set(b.prims.map((p) => p.s)), rows = [...seen].sort((p, q) => p - q);
@@ -513,166 +523,194 @@ function slit(b) {
   const { rng, d } = b, n = d < 0.12 ? 1 : rng.int(1, d > 0.45 ? 3 : 2);
   let s = b.front;
   for (let i = 0; i < n; i++) {
-    const hs = rng.range(1.4, 4), rot = nextRot(b), L = b.between(7.5, 3.9) * rng.range(0.95, 1.1), G = b.between(1.2, 0.8);
+    const hs = rng.range(1.4, 4), turn = rng.chance(0.3);
     s += i === 0 ? hs : 2 * hs + b.m(b.gateTime(true));
-    if (s + hs > b.hi) break;
-    const time = (s - hs - b.free) / b.v - 0.12, to = b.hop(4, Math.min(11, b.reach(time))), from = b.free;
-    b.settle(s, hs, to.x, to.y);
-    b.turn(rot, s - hs - SHIP.hl, from);
+    if (s + hs > b.hi || b.full(36)) break;
+    const list = offer(b, { turn });
     // Later some doors turn like a dial, and the slot only comes round to its angle as you get there.
-    const dial = d > 0.45 && rng.chance(b.between(0.05, 0.4)) ? rng.sign() * rng.range(0.35, 0.75) / b.v : 0;
-    b.slot(s, to.x, to.y, rot, L, G, hs, { dial });
+    if (d > 0.45) for (const o of list) if (o.kind === 'slit' && rng.chance(b.between(0.04, 0.3))) o.dial = rng.sign() * rng.range(0.35, 0.75) / b.v;
+    b.wall(s, hs, list, { turn });
     if (b.treat(0.65)) b.cellRun(s - hs - 10);
   }
   b.blocked = true;
 }
 
-// A wall across the whole hall with one slot in every lane. Where it stands and what angles it asks for is
-// the plan's business; how to get there is each lane's own.
+// A wall across the whole hall. Where it stands and whether the ship has to turn for it is the plan's business;
+// what it offers in each lane, and how to get there, is the lane's own.
 function bulkhead(b) {
-  const { rng, bulk, lane } = b;
-  for (const w of bulk.walls) {
-    const { s, hs } = w, rot = w.rots[lane.k + LANES], time = (s - hs - b.free) / b.v - 0.12;
-    const to = b.hop(4, Math.min(bulk.hop, b.reach(time)), PATH.x - 2, PATH.y - 1), from = b.free;
-    b.settle(s, hs, to.x, to.y);
-    b.turn(rot, s - hs - SHIP.hl, from);
-    b.slot(s, to.x, to.y, rot, w.L, w.G, hs, { open: bulk.open });
-    lane.slotRot = rot;
+  const { rng, bulk } = b;
+  for (const { s, hs, turn, lesson } of bulk.walls) {
+    let list, more = null;
+    if (lesson === 1) {                                  // a wide window beside a level slot
+      more = () => ({ ...opening(b, 'window'), u: 7.5, v: 3.6 });
+      list = [more(), { ...opening(b, 'slit', 0), u: 8, v: 1.4 }];
+      if (rng.chance(0.6)) list.reverse();
+    } else if (lesson === 2) {                           // on edge, or half way there
+      more = () => ({ ...opening(b, 'slit', UP), u: 8, v: 1.24 });
+      const slant = { ...opening(b, 'slit', rng.sign() * Q), u: 6.5, v: 1 };
+      list = rng.chance(0.7) ? [more(), slant, more()] : [slant, more(), more()];
+    } else list = offer(b, { turn });
+    if (bulk.open) for (const o of list) if (o.kind === 'slit') b.shut(o, 1.5);
+    b.wall(s, hs, list, { turn, far: bulk.hop, more });
     b.cellRun(s - hs - 10, rng.int(5, 8));
   }
   b.blocked = true;
 }
 
-// A screw through the hull: each slot is an eighth further round than the last, on a gentle helix.
+// Two screws through the hull side by side: in each the slot is an eighth further round than the last, on a gentle
+// helix, one clockwise and one not.
 function corkscrew(b) {
-  const { rng } = b, n = rng.int(4, 7), dir = rng.sign(), r = rng.range(2, 3.4), pace = b.gateTime(false) * 0.92;
-  const r0 = Math.round(b.lane.roll / Q) * Q, c = b.hop(2, 7, 12, 5);
+  const { rng } = b, n = rng.int(4, 6), dir = rng.sign(), r = rng.range(2, 3), pace = b.gateTime(false) * 0.92;
+  const U = b.between(6, 4.2), G = b.between(1, 0.84), slot = (rot) => ({ ...opening(b, 'slit', rot), u: U, v: G }), room = needs(slot(Q))[0] + r;
+  const r0 = Math.round(b.lane.roll / Q) * Q, r1 = r0 + rng.sign() * Q, c = b.hop(2, 8, 15, 4);
+  // The other screw takes the wider side.
+  const right = c.x < 0, e = right ? [c.x + room, b.R - b.edge[1]] : [b.L + b.edge[0], c.x - room], c2 = { x: right ? Math.max(e[0] + room, (e[0] + e[1]) / 2) : Math.min(e[1] - room, (e[0] + e[1]) / 2), y: rng.range(-4, 4) };
   let s = b.front;
   for (let i = 0; i < n; i++) {
-    const hs = rng.range(1.4, 2.2), rot = r0 + dir * i * Q;
+    const hs = rng.range(1.4, 2.2), a = r0 + dir * i * Q, z = r1 - dir * i * Q;
     s += i === 0 ? hs : hs * 2 + b.m(pace);
-    if (s + hs > b.hi) break;
-    const from = b.free;
-    b.settle(s, hs, c.x + Math.cos(rot) * r, c.y + Math.sin(rot) * r);
-    b.turn(rot, s - hs - SHIP.hl, from);
-    b.slot(s, c.x + Math.cos(rot) * r, c.y + Math.sin(rot) * r, rot, b.between(7.5, 4.4), b.between(1.2, 0.86), hs);
+    if (s + hs > b.hi || b.full(18)) break;
+    b.wall(s, hs, [slot(a), { ...slot(z), at: { x: c2.x + Math.cos(z) * r, y: c2.y + Math.sin(z) * r } }], { to: { x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r } });
     if (i === 0 && b.treat(0.7)) b.cellRun(s - hs - 10);
   }
   b.blocked = true;
 }
 
-// Two slabs the size of buildings with a crack between them. Fly it on edge, or level where the crack lies flat;
-// bars cross the crack.
+// Slabs the size of buildings with a crack between them. Fly it on edge, or level where the crack lies flat; bars
+// cross it. There is always a second way: another crack, or a gallery over the slabs, wide and calm.
 function knife(b) {
-  const { rng, d, info, L, R } = b;
+  const { rng, d, info } = b;
   const rot = d > 0.2 && rng.chance(info.lap > 0 ? 0.35 : 0.2) ? 0 : UP;
-  const ux = Math.cos(rot), uy = Math.sin(rot), G = b.between(1.24, 1.06);     // never wide enough for a level wing
   const len = Math.min(clamp(b.m(rng.range(1.75, 2.3)), 160, 420), b.hi - b.front);
-  const front = b.front, back = front + len, s = front + len / 2;
+  const front = b.front, back = front + len, s = front + len / 2, spacing = b.between(0.95, 0.72), { margin } = b;
   const c = b.hop(3, Math.min(9, b.reach((front - b.s0) / b.v - 0.15)), 14, 4);
+  // Weave along a crack: each bar stands where the ship would be if it did not move. `far`: how far it may stray.
+  const weave = (rot, G, c, far) => {
+    const ux = Math.cos(rot), uy = Math.sin(rot), pts = [], bars = [], inside = (w) => (rot === UP ? Math.abs(c.y + w) <= PATH.y : Math.abs(w) <= far);
+    let w = 0;
+    for (let t = front + b.m(0.6); t < back - b.m(0.22); t += b.m(spacing)) {
+      const half = rng.range(0.5, 1.1), step = Math.min(b.reach(bars.length ? spacing : 0.52), half + SHIP.hw + margin + rng.range(0.4, 1.4));
+      let k = rng.sign();
+      if (!inside(w + k * step)) k = -k;
+      // If the step is too short to clear it, the bar gives way a little.
+      const spare = step - half - SHIP.hw - margin - 0.12;
+      bars.push({ s: t, w: w + k * Math.min(0, spare), half });
+      // Later a second bar turns "over or under" into a window.
+      if (d > 0.4 && rng.chance(0.5)) bars.push({ s: t, w: w + k * (step + SHIP.hw + margin + rng.range(0.9, 1.6) + half), half });
+      w += k * step;
+      pts.push({ s: t, x: c.x + ux * w, y: c.y + uy * w });
+    }
+    return { rot, G, c, ux, uy, w, pts, bars, half: far + SHIP.hw + margin + 0.5 };
+  };
+  const wide = () => b.between(1.24, 1.06);                                    // never enough for a level wing
+  const own = weave(rot, wide(), c, 7), span = rot === UP ? own.G : own.half, right = c.x < 0;
+  // The rest of the lane, on the wider side.
+  const x0 = right ? c.x + span + 5 : b.L + b.edge[0] + 1, x1 = right ? b.R - b.edge[1] - 1 : c.x - span - 5, mid = (x0 + x1) / 2, kind = rng.weighted([['gallery', 4], ['crack', 3]]);
+  let two;
+  if (kind === 'gallery') {
+    const hx = Math.min((x1 - x0) / 2, rng.range(8, 11)), floor = rng.range(-3, 3.5);
+    two = { rot: 0, c: { x: clamp(mid + rng.range(-4, 4), x0 + hx, x1 - hx), y: floor + 5.4 }, half: hx, G: 5.4, bars: [], posts: Array.from({ length: Math.floor(len / b.m(1.25)) }, (_, i) => front + b.m(0.7 + 1.25 * i)) };
+  } else if (rot === UP && rng.chance(0.4) && x1 - x0 > 19) two = weave(0, wide(), { x: mid, y: rng.range(-5, 5) }, Math.min(8, (x1 - x0) / 2 - 2.6));
+  else two = weave(UP, wide(), { x: mid + rng.range(-3, 3), y: rng.range(-4, 4) }, 0);
+
   b.lean = c.x - b.x;
   b.turn(rot, front - SHIP.hl);
-  const inside = (w) => Math.abs(c.x + ux * w) <= PATH.x && Math.abs(c.y + uy * w) <= PATH.y;
-  // Weave along the crack: each bar stands where the ship would be if it did not move.
-  const pts = [{ s: front - SHIP.hl - b.m(0.06), x: c.x, y: c.y }, { s: front + b.m(0.08), x: c.x, y: c.y }], bars = [];
-  const spacing = b.between(0.95, 0.72), margin = marginAt(front);
-  let w = 0;
-  for (let t = front + b.m(0.6); t < back - b.m(0.22); t += b.m(spacing)) {
-    const half = rng.range(0.5, 1.1), step = Math.min(b.reach(bars.length ? spacing : 0.52), half + SHIP.hw + margin + rng.range(0.4, 1.4));
-    let k = rng.sign();
-    if (!inside(w + k * step)) k = -k;
-    // If the step is too short to clear it, the bar gives way a little.
-    const spare = step - half - SHIP.hw - margin - 0.12;
-    bars.push({ s: t, w: w + k * Math.min(0, spare), half });
-    // Later a second bar turns "over or under" into a window.
-    if (d > 0.4 && rng.chance(0.5)) bars.push({ s: t, w: w + k * (step + SHIP.hw + margin + rng.range(0.9, 1.6) + half), half });
-    w += k * step;
-    pts.push({ s: t, x: c.x + ux * w, y: c.y + uy * w });
-  }
-  pts.push({ s: back + SHIP.hl, x: c.x + ux * w, y: c.y + uy * w });
-  b.path.add(pts);
+  b.path.add([{ s: front - SHIP.hl - b.m(0.06), x: c.x, y: c.y }, { s: front + b.m(0.08), x: c.x, y: c.y }, ...own.pts, { s: back + SHIP.hl, x: c.x + own.ux * own.w, y: c.y + own.uy * own.w }]);
   b.free = back + SHIP.hl;
-  const slab = (...e) => b.put(b.slab(s, ...e, len / 2, b.looks.slab, { gate: true }), true);
-  if (rot === UP) { slab(L, c.x - G, -TALL, TALL); slab(c.x + G, R, -TALL, TALL); }
-  else { slab(L, R, -TALL, c.y - G); slab(L, R, c.y + G, TALL); }
-  for (const r of bars) {
-    b.put(b.prim(r.s, c.x + ux * r.w, c.y + uy * r.w, Math.min(r.half, 1), r.half, G, 'hazard', { rot }));
+  const slab = (x0, x1, y0, y1) => b.put(b.slab(s, x0, x1, y0, y1, len / 2, b.looks.slab, { gate: true }), true);
+  let x = b.L;
+  for (const e of right ? [own, two] : [two, own]) {
+    const up = e.rot === UP, hx = up ? e.G : e.half, xa = e.c.x - hx, xb = e.c.x + hx;
+    slab(x, xa, -TALL, TALL); x = xb;
+    if (!up) { slab(xa, xb, -TALL, e.c.y - e.G); slab(xa, xb, e.c.y + e.G, TALL); }
+    for (const r of e.bars) b.put(b.prim(r.s, e.c.x + e.ux * r.w, e.c.y + e.uy * r.w, Math.min(r.half, 1), r.half, e.G, 'hazard', { rot: e.rot }));
+    // A gallery has a few posts to go round, and that is all.
+    for (const t of e.posts ?? []) { const w = rng.range(1, 1.8); if (t < back - 10) b.put(b.prim(t, e.c.x + rng.range(-0.6, 0.6) * (hx - w), e.c.y, w, w, e.G, b.looks.post)); }
+    const hole = { x: e.c.x, y: up ? 0 : e.c.y, rot: e.rot, u: up ? 15.6 : e.half, v: e.G, kind: e.posts ? 'window' : 'gap', worth: e.posts ? 0 : 1, bare: up ? 'both' : null };
+    b.gate(front + 2, hole);
+    // The way out counts too: `from` tells the aim assist that the whole crack belongs to this gate.
+    b.gate(back - 2, hole).from = front;
   }
-  const reach = rot === UP ? 40 : HALF - 3 - Math.max(Math.abs(c.x), Math.abs(c.x + ux * w));
-  b.gate(front + 2, c.x, c.y, rot, reach, G, 'gap');
-  // The way out counts too: `from` tells the aim assist that the whole crack belongs to this gate.
-  b.gate(back - 2, c.x + ux * w, c.y + uy * w, rot, reach, G, 'gap').from = front;
+  slab(x, b.R, -TALL, TALL);
   if (b.treat(0.7)) b.cellRun(back - b.m(0.15), clamp(Math.floor(len / b.pitch) - 2, 4, 9));
   b.blocked = true;
 }
 
-// Great wheels, each in a housing as wide as the lane. The blades sweep past, and at the moment you cross, a wedge is open.
+// A wheel in its housing. The blades sweep past, and at the moment you cross every wedge stands open.
+// `phi`: where a wedge is then, at `r` from the hub.
+function wheel(b, { R, count, r, w, phi, rate }) {
+  const { rng } = b, small = R < 20, sides = small ? 8 : 12, edge = R / Math.cos(PI / sides) + 1.3;
+  // Between which x its hub can stand, and where that is if the path goes to (x, y).
+  const hub = (x, y) => ({ hx: x - Math.cos(phi) * r, hy: y - Math.sin(phi) * r, lo: b.L + b.edge[0] + edge + 0.4, hi: b.R - b.edge[1] - edge - 0.4 });
+  return { kind: 'wheel', rot: 0, worth: 1, need: [edge + 0.4, 0], hub, roll: count > 6 ? phi : 0, build(b, s, hs, x, y, middle) {
+    const { hx, hy } = middle ? { hx: x, hy: y * 0.3 } : hub(x, y), parts = [], ways = [], motion = () => ({ type: 'spin', rate, cx: hx, cy: hy });
+    for (let k = 0; k < count; k++) {
+      const a = phi + (2 * k + 1) * PI / count, mid = 1 + (R - 1) / 2, g = phi + 2 * k * PI / count, gy = hy + Math.sin(g) * r;
+      parts.push(b.prim(s, hx + Math.cos(a) * mid, hy + Math.sin(a) * mid, hs * 0.62, (R - 1) / 2, w, 'blade', { rot: a, motion: motion(), gate: true }));
+      if (Math.abs(gy) > 14.2) continue;
+      // Tight wheels want the wing in line with the wedge, the others take it as it comes.
+      const p = PI / count, tight = ((r - SHIP.hw - 0.4) * Math.sin(p) - w) / Math.cos(p), free = r * Math.sin(p) - w, at = { x: hx + Math.cos(g) * r, y: gy, bare: 'all' };
+      ways.push(count > 6 ? { ...at, rot: g, u: SHIP.hw + 0.4, v: Math.min(tight, 1.03), kind: 'gap', worth: 1 } : { ...at, rot: 0, u: 0.75 * free, v: 0.64 * free, kind: 'window', worth: 0 });
+    }
+    parts.push(b.prim(s, hx, hy, rng.range(3, 5), small ? 2.2 : 3.2, small ? 2.2 : 3.2, 'rib', { kind: 'disc', shape: 'cylS', gate: true }));
+    for (let k = 0; k < sides; k++) {
+      const a = phi + (k + 0.5) * 2 * PI / sides;
+      parts.push(b.prim(s, hx + Math.cos(a) * R, hy + Math.sin(a) * R, hs, R * Math.tan(PI / sides), 1.2, k % 3 ? 'rib' : 'hazard', { rot: a + UP, motion: motion(), gate: true }));
+    }
+    // Braces across the corners of the housing, and blocks in them where the ship could reach.
+    const t = small ? 2.4 : 3, v = (R - 0.2 + t) * Math.SQRT1_2, w2 = 2.8, u = edge - w2;
+    for (const [kx, ky] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      parts.push(b.prim(s, hx + kx * v, hy + ky * v, hs - 0.6, small ? 4.6 : 7, t, b.looks.cap, { rot: -kx * ky * Q, gate: true }));
+      if (small) parts.push(b.prim(s, hx + kx * u, hy + ky * u, hs - 0.8, w2, w2, b.looks.wall, { gate: true }));
+    }
+    return { xa: hx - edge, xb: hx + edge, ya: hy - edge, yb: hy + edge, parts, ways };
+  } };
+}
+
+// One giant wheel, or two smaller ones side by side, or one beside a slot, a window or a needle.
 function rotor(b) {
-  const { rng, d } = b, n = rng.int(1, d > 0.45 ? 3 : 2), R = 26, RIM = 12;
+  const { rng, d } = b, n = rng.int(1, d > 0.45 ? 3 : 2);
   let s = b.front + b.m(0.35), spin = rng.sign();
-  for (let i = 0; i < n; i++, spin = -spin) {
-    const hs = rng.range(1.2, 2), T = hs * 1.6 + 0.5;                      // blades, and the housing around them
-    if (i > 0) s += b.m(b.between(1.75, 1.2)) + 2 * hs;
-    if (s + 8 > b.hi) break;
-    const time = (s - T - b.free) / b.v - 0.12, reach = Math.min(12, b.reach(time));
-    let count = rng.int(4, d > 0.48 ? 7 : d > 0.2 ? 6 : 5);
-    // A tight wheel wants the wing in line with the wedge.
-    const tight = count >= 6, r = tight ? rng.range(7, 8) : rng.range(9, 11), w = tight ? rng.range(1.2, 1.5) : rng.range(1.5, 2.4);
+  const make = (R) => {
+    const small = R < 20, tight = rng.chance(b.between(0.1, 0.4)), count = tight ? 8 : rng.int(4, small || d < 0.2 ? 5 : 6);
+    const r = small ? rng.range(6.8, 7.8) : tight ? rng.range(7, 8) : rng.range(9, 11), w = tight ? rng.range(0.9, 1.2) : rng.range(1.1, small ? 1.6 : 2.2);
+    return wheel(b, { R, count, r, w, phi: rng.int(0, 7) * Q, rate: (spin = -spin) * b.between(0.6, 1.2) / b.v });
+  };
+  for (let i = 0; i < n; i++) {
+    const hs = rng.range(2.2, 3.4), giant = rng.chance(0.4), R = giant ? rng.range(22, 23.6) : rng.range(12.2, 13.3);
+    if (i > 0) s += b.m(b.between(1.8, 1.4)) + 2 * hs;
+    if (s + 8 > b.hi || b.full(giant ? 46 : 64)) break;
+    const reach = Math.min(12, b.reach((s - hs - b.free) / b.v - 0.12)), from = b.free;
+    // Find a wedge in reach whose hub stands where the wheel fits into the lane.
     let best = null;
-    for (let k = 0; k < 24; k++) {
-      const to = b.hop(3, reach, 15, 7.5), phi = rng.int(0, 7) * Q, hx = to.x - Math.cos(phi) * r, hy = to.y - Math.sin(phi) * r;
-      const cost = Math.max(0, Math.abs(hx) - 5) + Math.max(0, Math.abs(hy) - 5);
-      if (best === null || cost < best.cost) best = { to, phi, hx, hy, cost };
+    for (let k = 0; k < 30; k++) {
+      const to = b.hop(3, reach, PATH.x, 8), o = make(R), { hx, hy, lo, hi } = o.hub(to.x, to.y);
+      const cost = Math.max(0, lo - hx, hx - hi) + Math.max(0, Math.abs(hy) - (giant ? 6 : 3)) * 0.6;
+      if (best === null || cost < best.cost) best = { to, o, cost, hx: clamp(hx, lo, hi) - hx };
       if (cost === 0) break;
     }
-    const { to, phi } = best, from = b.free, rate = spin * b.between(0.6, 1.2) / b.v, room = HALF - R - 2.6;
-    // The hub cannot leave the housing. Better a shorter way to it than a wheel in the wrong place.
-    const hx = clamp(best.hx, -room, room), hy = best.hy;
-    to.x = hx + Math.cos(phi) * r;
-    b.settle(s, T, to.x, to.y);
-    b.turn(tight ? phi : 0, s - T - SHIP.hl, from);
-    const motion = () => ({ type: 'spin', rate, cx: hx, cy: hy });
-    const blades = (m) => Array.from({ length: m }, (_, k) => {
-      const a = phi + (2 * k + 1) * PI / m, mid = 1 + (R - 1) / 2;
-      return b.prim(s, hx + Math.cos(a) * mid, hy + Math.sin(a) * mid, hs, (R - 1) / 2, w, 'blade', { rot: a, motion: motion() });
-    });
-    let set = blades(count);
-    while (count > 3 && !set.every((p) => b.clear(p))) set = blades(--count);
-    for (const p of set) b.put(p, true);
-    b.put(b.prim(s, hx, hy, rng.range(3, 5), 3.2, 3.2, 'rib', { kind: 'disc', shape: 'cylS' }));
-    for (let k = 0; k < RIM; k++) {
-      const a = phi + (k + 0.5) * 2 * PI / RIM;
-      b.put(b.prim(s, hx + Math.cos(a) * R, hy + Math.sin(a) * R, hs * 1.6, R * Math.tan(PI / RIM), 1.4, k % 3 ? 'rib' : 'hazard', { rot: a + UP, motion: motion() }), true);
-    }
-    // The housing: a tower to each side, and braces across the corners.
-    const edge = R + 1.9;
-    b.put(b.slab(s, b.L, hx - edge, -TALL, TALL, T, b.looks.wall), true);
-    b.put(b.slab(s, hx + edge, b.R, -TALL, TALL, T, b.looks.wall), true);
-    for (const [kx, ky] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
-      const v = (edge + 2.5) * Math.SQRT1_2;
-      b.put(b.prim(s, hx + kx * v, hy + ky * v, T - 0.4, 7, 2.5, b.looks.cap, { rot: -kx * ky * Q }), true);
-    }
-    if (count >= 6) {
-      // The largest box in line with the wedge that starts at the inner wing tip.
-      const a = PI / count, half = ((r - SHIP.hw - 0.4) * Math.sin(a) - w) / Math.cos(a);
-      if (half > 0.7) b.gate(s, to.x, to.y, phi, SHIP.hw + 0.4, half, 'gap');
-    }
+    if (best.cost > 2.5) { b.wall(s, hs, offer(b)); continue; }          // it does not: a plain wall then
+    const { to, o } = best;
+    to.x += best.hx;
+    const other = giant ? [] : [rng.chance(0.55) ? make(R) : opening(b, 'slit', rng.pick(b.rots))];
+    b.settle(s, hs, to.x, to.y);
+    b.turn(o.roll, s - hs - SHIP.hl, from);
+    raise(b, s, hs, to, [o, ...other, opening(b, rng.pick(['window', 'needle']), rng.pick(b.rots))]);
     if (b.treat(0.5)) b.cellRun(s - hs - 10);
   }
 }
 
-// Doors that close on a slot as you arrive.
+// Doors that close on their slots as you arrive: two or three in one wall, each in its own time.
 function iris(b) {
   const { rng } = b, n = rng.int(1, 3);
   let s = b.front;
   for (let i = 0; i < n; i++) {
-    const hs = rng.range(1.4, 2.4), rot = nextRot(b);
+    const hs = rng.range(1.8, 2.8);
     s += i === 0 ? hs : 2 * hs + b.m(b.gateTime(true));
-    if (s + hs > b.hi) break;
-    const from = b.free, to = b.hop(3, Math.min(9, b.reach((s - hs - from) / b.v - 0.12)));
-    b.settle(s, hs, to.x, to.y);
-    b.turn(rot, s - hs - SHIP.hl, from);
-    b.slot(s, to.x, to.y, rot, b.between(7, 4.2), b.between(1.2, 0.86), hs, { open: b.doors() });
+    if (s + hs > b.hi || b.full(34)) break;
+    const list = offer(b, { ways: rng.int(2, 3), turn: true }).map((o) => b.shut(o));
+    if (rng.chance(0.4)) { list.at(-1).rot = 0; }
+    b.wall(s, hs, list, { near: 3, far: 9 });
     if (b.treat(0.6)) b.cellRun(s - hs - 10);
   }
   b.blocked = true;
@@ -681,7 +719,7 @@ function iris(b) {
 // Rams that punch in from both sides, out of sleeves at the borders of the lane, or down and up from ceiling and
 // floor. Each storey leaves one way through.
 function pistons(b) {
-  const { rng, looks } = b, n = rng.int(4, 6), beat = b.between(1.3, 0.95);
+  const { rng, looks } = b, n = rng.int(4, 6), beat = b.between(1.35, 1.1) * b.pace;
   b.turn(0, b.front);
   let s = b.front + b.m(0.25), slimBefore = true, flat = rng.chance(0.5);
   for (let i = 0; i < n; i++, flat = !flat) {                              // rams move along x, or along y
@@ -698,26 +736,34 @@ function pistons(b) {
     if (slim) b.turn(flat ? UP : 0, s - hs - SHIP.hl, from);
     else if (!flat) b.turn(0, s - hs - SHIP.hl, from);
     const gap = slim ? b.between(1.2, 0.92) : b.between(4.2, 3), storey = flat ? 6.4 : 7.4;
+    // Behind the columns between two bays there is just wall.
+    const L = b.edge[0] > 2 ? b.L + b.edge[0] : b.L, R = b.edge[1] > 2 ? b.R - b.edge[1] : b.R;
+    if (!flat && L > b.L) b.put(b.slab(s, b.L, L, -TALL, TALL, hs, looks.wall, { gate: slim }), true);
+    if (!flat && R < b.R) b.put(b.slab(s, R, b.R, -TALL, TALL, hs, looks.wall, { gate: slim }), true);
     for (let k = -5; k <= 5; k++) {
       const mid = cq + k * 2 * storey, own = k === 0, at = own ? np : clamp(np + rng.sign() * rng.range(5, 13), -limit - 3, limit + 3);
       const look = own ? 'hazard' : rng.pick([looks.block[0], 'rib']), range = b.m(rng.range(0.8, 1.15));
       // How much of this storey lies in the lane, or in reach.
-      const a = Math.max(flat ? -26 : b.L, mid - storey), e = Math.min(flat ? 26 : b.R, mid + storey), half = (e - a) / 2 - 0.1, m = (a + e) / 2;
-      if (half < 1) continue;
+      const a = Math.max(flat ? -26 : L, mid - storey), e = Math.min(flat ? 26 : R, mid + storey), half = (e - a) / 2 - 0.1, m = (a + e) / 2;
+      if (half < 1.9) { if (slim && !flat && half > 0) b.put(b.slab(s, a, e, -TALL, TALL, hs, looks.wall, { gate: true }), true); continue; }
+      // In a slim row every storey is a gate: the others may stand wider, or ask for the same turn.
+      const g = own || slim && rng.chance(0.4) ? gap : slim ? b.between(3.2, 2.4) : gap;
       for (const k of [-1, 1]) {
-        if (!own && rng.chance(0.12)) continue;
-        const tip = at + k * gap;
+        if (!own && !slim && rng.chance(0.12 * b.thin)) continue;
+        const tip = at + k * g;
         if (flat) {
           // The ram goes home into its sleeve, so it never sticks out into the next lane.
           const end = k > 0 ? b.R : b.L, D = Math.abs(end - tip), S = D / 2 + 0.8, len = D - S + 1;
-          b.put(b.prim(s, end - k * S / 2, m, hs, S / 2, half + 0.06, looks.wall, { gate: slim && own }), own);
-          b.put(b.prim(s, tip + k * len / 2, m, hs - 0.5, len / 2, half - 0.04, look, { motion: { type: 'slide', dx: k * (D - S), dy: 0, range }, gate: slim && own }), own);
+          b.put(b.prim(s, end - k * S / 2, m, hs, S / 2, half + 0.06, looks.wall, { gate: slim }), own);
+          b.put(b.prim(s, tip + k * len / 2, m, hs - 0.5, len / 2, half - 0.04, look, { motion: { type: 'slide', dx: k * (D - S), dy: 0, range }, gate: slim }), own);
         } else {
-          b.put(b.prim(s, m, tip + k * 32, hs, half, 32, look, { motion: { type: 'slide', dx: 0, dy: k * rng.range(20, 28), range }, gate: slim && own }), own);
+          b.put(b.prim(s, m, tip + k * 32, hs, half, 32, look, { motion: { type: 'slide', dx: 0, dy: k * rng.range(20, 28), range }, gate: slim }), own);
         }
       }
+      if (!slim || (flat && Math.abs(m) > 13)) continue;
+      const tight = g === gap, r = flat && tight ? UP : 0;                  // a wide one is passed level
+      b.gate(s, { x: flat ? at : m, y: flat ? m : at, rot: r, u: tight ? half - 0.3 : flat ? g : half - 0.3, v: tight ? g : flat ? half - 0.3 : g, kind: tight ? 'gap' : 'window', worth: tight ? 1 : 0 });
     }
-    if (slim) b.gate(s, flat ? np : cq, flat ? cq : np, flat ? UP : 0, storey - 0.3, gap, 'gap');
     if (b.treat(slim ? 0.6 : 0.2)) b.cellRun(s - hs - 8, 4);
     slimBefore = slim;
   }
@@ -726,19 +772,19 @@ function pistons(b) {
 
 // Threads of light: loose ladders strung between posts, barred windows that fit at one roll only, and wheels of light that turn.
 function lasers(b) {
-  const { rng, d, easy } = b, n = easy ? 4 : rng.int(5, 7), beat = easy ? 1.45 : b.between(1.0, 0.78), WINDOW = 9;
+  const { rng, d, easy } = b, n = easy ? 4 : rng.int(5, 7), beat = easy ? 1.5 : b.between(1.08, 1) * b.pace;
   b.turn(0, b.front);
   const line = (s, x, y, half, rot, motion = null) => b.prim(s, x, y, 0.06, half, 0.06, 'laser', { rot, shape: 'cylX', motion });
   const rows = [];
   let s = b.front + 1, x = b.x, y = b.y, prev = { s: b.s0, comb: true, hold: 0 }, kind = null, used = 0;
-  const cost = { level: 12, upright: 13, wheel: 16, comb: 15 };         // prims per row, to stay in the budget
+  const cost = { level: 12, upright: 13, wheel: 16, comb: 32 };         // prims per row, to stay in the budget
   for (let i = 0; i < n; i++) {
     const next = [['level', 2.4], ['upright', 2.4], ['wheel', easy ? 0 : 1.6], ['comb', prev.comb || easy ? 0 : b.between(1.6, 3)]]
-      .filter((e) => e[1] > 0 && e[0] !== kind && used + cost[e[0]] <= MAX_PRIMS);
+      .filter((e) => e[1] > 0 && e[0] !== kind && used + cost[e[0]] <= MAX_PRIMS - 10);
     if (next.length === 0) break;
     kind = rng.weighted(next); used += cost[kind];
-    const comb = kind === 'comb', hold = comb ? 1 + SHIP.hl + b.m(0.06) : 0;
-    if (i > 0) s += b.m(comb ? Math.max(beat, b.gateTime(false)) : prev.comb ? Math.max(beat, 0.95) : beat);
+    const barred = kind === 'comb', hold = barred ? 1 + SHIP.hl + b.m(0.06) : 0;
+    if (i > 0) s += b.m(barred ? Math.max(beat, b.gateTime(false)) : prev.comb ? Math.max(beat, 0.95) : beat);
     if (s + 2 > b.hi) break;
     const reach = b.reach((s - hold - prev.s - prev.hold) / b.v);
     let r;
@@ -750,11 +796,11 @@ function lasers(b) {
     } else {
       const to = b.hop(3, Math.min(7, reach), PATH.x - 2, PATH.y - 1, x, y);
       x = to.x; y = to.y;
-      r = comb ? { rot: rng.pick([UP, Q, -Q, UP, 0]), pitch: b.between(2.6, 2.1) } : { phi: rng.int(0, 7) * Q, dist: rng.range(9, 12), m: rng.int(4, 5) };
+      r = barred ? { rot: rng.pick([UP, Q, -Q, UP, 0]), pitch: b.between(2.5, 2.1) } : { phi: rng.int(0, 7) * Q, dist: rng.range(9, 12), m: rng.int(4, 5) };
       // The wheel has to fit in the lane.
-      if (!comb && Math.abs(x - Math.cos(r.phi) * r.dist) > 14) r.phi = PI - r.phi;
+      if (!barred && Math.abs(x - Math.cos(r.phi) * r.dist) > 14) r.phi = PI - r.phi;
     }
-    prev = { ...r, kind, comb, s, x, y, hold };
+    prev = { ...r, kind, comb: barred, s, x, y, hold };
     rows.push(prev);
   }
   if (rows.length === 0) return;
@@ -782,17 +828,11 @@ function lasers(b) {
         if (Math.abs(x) < HALF - 2) b.put(line(r.s, x, 0, top - 0.8, UP, swing ? { type: 'sway', dx: swing, dy: 0, freq } : null));
       }
     } else if (r.comb) {
-      // A barred window. Its bars end in the frame.
-      const h = WINDOW, vx = -Math.sin(r.rot), vy = Math.cos(r.rot), diag = Math.abs(vx * vy) > 0.1;
-      const reach = (v) => diag ? h * Math.SQRT2 - Math.abs(v) : Math.abs(v) < h ? h : 0;     // from the middle of a bar to the frame
-      b.frame(r.s, r.x, r.y, h, 1, b.looks.wall);
-      for (let k = -6; k < 6; k++) {
-        const v = (k + 0.5) * r.pitch, half = reach(v); if (half < 1) continue;
-        const p = line(r.s, r.x + vx * v, r.y + vy * v, half, r.rot);
-        p.gate = Math.abs(k + 0.5) < 1;
-        b.put(p, p.gate);
-      }
-      for (const k of [0, -1, 1]) b.gate(r.s, r.x + vx * k * r.pitch, r.y + vy * k * r.pitch, r.rot, reach((Math.abs(k) + (diag ? 0.5 : 0)) * r.pitch), r.pitch / 2 - 0.06, 'gap');
+      // Two barred windows at different angles, or one beside something else.
+      const turned = rng.pick([UP, 0, Q, -Q].filter((a) => Math.abs(rollDiff(a, r.rot)) > 0.1));
+      const beside = offer(b, { ways: 2 }).filter((o) => !o.worth || Math.abs(rollDiff(o.rot, r.rot)) > 0.1);
+      if (rng.chance(0.6) || beside.length === 0) beside.unshift(comb(turned, r.pitch, 2));
+      raise(b, r.s, 1.4, r, [comb(r.rot, r.pitch, 2), ...beside]);
       if (b.treat(0.5)) b.cellRun(r.s - 9, 5);
     } else {
       const cx = r.x - Math.cos(r.phi) * r.dist, cy = r.y - Math.sin(r.phi) * r.dist, rate = rng.sign() * b.between(0.35, 0.8) / b.v;
@@ -809,7 +849,7 @@ function lasers(b) {
 
 // The hull is torn open here: tumbling rock and plating, less order than anywhere else.
 function debris(b) {
-  const { rng, looks } = b, beat = b.between(1.0, 0.76), n = rng.int(4, 5), gap = b.m(beat);
+  const { rng, looks } = b, beat = b.between(1.08, 0.9) * b.pace, n = rng.int(4, 5), gap = b.m(beat);
   b.turn(0, b.front);
   const pts = [], rows = [];
   let x = b.x, y = b.y, s = b.front + 6;
@@ -830,24 +870,33 @@ function debris(b) {
     rock(near(), rng.range(-HALF, HALF), up * rng.range(40, 62), rng.range(12, 21));
     plate(near(), rng.range(-HALF, HALF), -up * rng.range(26, 40), rng.range(14, 24), rng.range(6, 14));
     for (let k = 0; k < 2; k++) rock(near(), r.x + rng.sign() * rng.range(13, 34), r.y + rng.range(-14, 14), rng.range(4.5, 8));
-    for (let k = 0; k < 4; k++) plate(near(), rng.range(-HALF, HALF), rng.range(-19, 19), rng.range(3, 9), rng.range(1.5, 6));
-    for (let k = 0; k < 10; k++) rock(near(), rng.range(-HALF - 1, HALF + 1), rng.range(-21, 21), 1 + 3.2 * rng.next() ** 1.8);
+    for (let k = 0; k < Math.round(4 * b.fill); k++) plate(near(), rng.range(-HALF, HALF), rng.range(-19, 19), rng.range(3, 9), rng.range(1.5, 6));
+    for (let k = 0; k < Math.round(10 * b.fill); k++) if (!b.full(12)) rock(near(), rng.range(-HALF - 1, HALF + 1), rng.range(-21, 21), 1 + 3.2 * rng.next() ** 1.8);
   }
   if (b.treat(0.5) && rows.length > 2) b.cellRun(rng.pick(rows.slice(1)).s + gap * 0.5);
 }
 
-// `need`: the least time, in seconds, a pattern must have to run.
+// The last stretch, with the way out ahead: nothing in the way, a line of pickups for one more boost, and level wings.
+function sprint(b) {
+  const from = ESCAPE - RUN_OUT, at = from + b.m(2);
+  b.lean = -b.x;
+  b.turn(0, at, Math.max(b.s0, from));
+  b.path.add([{ s: at, x: 0, y: 0 }, { s: at + 8 * b.pitch, x: 0, y: 0 }]);
+  b.cellRun(at + 8 * b.pitch, 9);
+}
+
+// `need`: the least time, in seconds, a pattern must have to run. `loose`: a field of things, with room for one more.
 const PATTERNS = {
-  blocks: { make: blocks, need: 2 }, pillars: { make: pillars, need: 2 }, beams: { make: beams, need: 2 },
+  blocks: { make: blocks, need: 2, loose: true }, pillars: { make: pillars, need: 2, loose: true }, beams: { make: beams, need: 2, loose: true },
   slit: { make: slit, need: 0.15 }, corkscrew: { make: corkscrew, need: 3 }, knife: { make: knife, need: 1.75 },
   rotor: { make: rotor, need: 0.7 }, iris: { make: iris, need: 0.15 }, pistons: { make: pistons, need: 2.2 },
-  lasers: { make: lasers, need: 2 }, debris: { make: debris, need: 2 }, monoliths: { make: monoliths, need: 2.4 },
+  lasers: { make: lasers, need: 2, loose: true }, debris: { make: debris, need: 2, loose: true }, monoliths: { make: monoliths, need: 2.4, loose: true },
 };
-export const PATTERN_TYPES = [...Object.keys(PATTERNS), 'bulkhead'];
+export const PATTERN_TYPES = [...Object.keys(PATTERNS), 'bulkhead', 'arcade', 'sprint'];
 
-// The first minute teaches, in every lane: dodge, weave, then a slot you can take level, then one you cannot,
-// then a first taste of the light. Lanes start with different things, so that the choice shows at once.
-const LESSONS = [['blocks', 'pillars', 'lasers'], ['pillars', 'blocks', 'beams'], ['lasers', 'beams', 'blocks']];   // by distance from the middle lane
+// The first half minute teaches, in every lane: dodge, then a wall with a wide window and a level slot, then one that
+// wants a turn, then weave and a first taste of the light. Lanes start with different things, so that the choice shows at once.
+const LESSONS = [['blocks', 'pillars', 'lasers'], ['pillars', 'blocks', 'beams'], ['lasers', 'beams', 'blocks']];   // by distance from the middle lane, over and over
 
 // -------------------------------------------------------------------------------------------- course
 
@@ -857,11 +906,46 @@ class Lane {
     // The outermost lanes build on to the side wall, so that nobody looks for a way round.
     this.L = k === -LANES ? -WALL_X - 2 - this.cx : -HALF;
     this.R = k === LANES ? WALL_X + 2 - this.cx : HALF;
+    // The columns between the bays and along the side walls stand on its borders.
+    this.sides = course.arcades.filter((a) => Math.abs(a.k - k) < 1);
+    const keep = (side) => (this.sides.some((a) => a.k === k + side / 2) ? 7.5 : 1.2);
+    this.edge = [keep(-1), keep(1)];     // no opening nearer to the border than this
     this.path = new Path(course.start);
     this.roll = 0;                        // golden roll at the end of what exists
     this.slotRot = UP;                    // roll of the last slot
     this.end = course.start + RUN_IN;     // everything before this is final
-    this.count = 0; this.blocked = false; this.recent = []; this.opened = -1;
+    this.count = 0; this.blocked = false; this.recent = []; this.opened = -1; this.out = false;
+    // Where along the course each line through the lane was last closed, on a grid of 3 by 3.5 m.
+    this.cols = Math.floor((this.R - this.L) / 3); this.closed = new Float64Array(this.cols * 9).fill(course.start);
+  }
+  // How far back, in metres, the longest open line through an opening goes.
+  age(s, x, y, u, v) {
+    const { closed, cols, L } = this, i1 = Math.min(cols - 1, Math.floor((x + u - L - 1.5) / 3)), j1 = Math.min(8, Math.floor((y + v + 14) / 3.5));
+    let from = s;
+    for (let i = Math.max(0, Math.ceil((x - u - L - 1.5) / 3)); i <= i1; i++) for (let j = Math.max(0, Math.ceil((y - v + 14) / 3.5)); j <= j1; j++) from = Math.min(from, closed[i * 9 + j]);
+    return s - from;
+  }
+  cell(i) { return [this.L + 1.5 + 3 * Math.floor(i / 9), (i % 9) * 3.5 - 14]; }
+  close(p) {
+    const c = Math.cos(p.rot), n = Math.sin(p.rot), w = p.kind === 'disc' ? p.hx * 0.7 : wide(p), h = p.kind === 'disc' ? w : high(p), { closed } = this;
+    for (let i = Math.max(0, Math.ceil((p.x - w - this.L - 1.5) / 3)); i < this.cols && this.L + 1.5 + 3 * i <= p.x + w; i++) {
+      for (let j = Math.max(0, Math.ceil((p.y - h + 14) / 3.5)); j < 9 && j * 3.5 - 14 <= p.y + h; j++) {
+        const dx = this.L + 1.5 + 3 * i - p.x, dy = j * 3.5 - 14 - p.y;
+        if (p.kind === 'disc' || Math.abs(dx * c + dy * n) <= p.hx && Math.abs(dy * c - dx * n) <= p.hy) closed[i * 9 + j] = Math.max(closed[i * 9 + j], p.s);
+      }
+    }
+  }
+}
+
+// A line of giant columns between two bays of the hall, or of piers along a side wall. It stands on the border of two
+// lanes, which is why its number ends in a half, and it is a stream of patterns like theirs, with no way through to
+// lose: the lanes' golden paths never come near.
+class Arcade {
+  constructor(course, k) {
+    this.k = k; this.outer = Math.abs(k) > LANES;
+    this.hx = this.outer ? 4.6 : 4.2;                                   // half as wide as this
+    this.x = this.outer ? Math.sign(k) * (WALL_X - 0.2) : k * LANE;
+    this.end = course.start + RUN_IN; this.next = 0;
   }
 }
 
@@ -870,8 +954,11 @@ export class Course {
     this.seed = seed;
     this.start = startSector * SECTOR_LEN;
     this.patterns = [];                   // of all lanes, in order of id and of s0
+    this.plans = new Map(); this.rows = new Map();
+    this.arcades = [-LANES - 0.5, -BAY / 2 / LANE, BAY / 2 / LANE, LANES + 0.5].map((k) => new Arcade(this, k));
     this.lanes = Array.from({ length: 2 * LANES + 1 }, (_, i) => new Lane(this, i - LANES));
-    this.plans = new Map();
+    this.streams = [...this.lanes, ...this.arcades];
+    this.phase = new Rng(hashSeed(`${this.seed}/heat`)).range(0, 2 * PI);
     this.count = 0; this.gateId = 0; this.cellId = 0;
     this.dropped = 0;
   }
@@ -879,16 +966,24 @@ export class Course {
   sectorAt(s) { return Math.min(LAST, Math.max(0, Math.floor(s / SECTOR_LEN))); }
   pathAt(s, out = {}, lane = 0) { const l = this.lanes[lane + LANES]; l.path.at(s, out); out.x += l.cx; return out; }
 
-  // Everything before this is final in every lane.
-  get end() { let e = Infinity; for (const l of this.lanes) e = Math.min(e, l.end); return e; }
+  // How dense lane k is at s, -1 to 1. It changes slowly enough to be seen coming, and next to a dense stretch there
+  // is an opener one: the lanes swing against each other, and each has a mind of its own.
+  heatAt(k, s) {
+    const t = s / 1500, i = Math.floor(t), f = t - i, at = (n) => new Rng(hashSeed(`${this.seed}/heat/${k}/${n}`)).range(-1, 1);
+    const own = lerp(at(i), at(i + 1), f * f * (3 - 2 * f)), swing = Math.cos(s / 900 + k * 2.3 + this.phase);
+    return clamp(0.6 * own + 0.75 * swing, -1, 1);
+  }
+
+  // Everything before this is final.
+  get end() { let e = Infinity; for (const l of this.streams) e = Math.min(e, l.end); return e; }
 
   // `most`: do at most this many pieces of work now. A run in progress asks far ahead, a little at a time.
   extend(toS, most = Infinity) {
     for (; most > 0; most--) {
-      let lane = this.lanes[0];
-      for (const l of this.lanes) if (l.end < lane.end) lane = l;
-      if (lane.end >= toS) return;
-      this.grow(lane);
+      let next = this.streams[0];
+      for (const l of this.streams) if (l.end < next.end) next = l;
+      if (next.end >= toS) return;
+      if (next instanceof Arcade) this.build(next); else this.grow(next);
     }
   }
 
@@ -899,7 +994,7 @@ export class Course {
     for (const p of patterns) if (p.s1 >= beforeS) patterns[n++] = p;
     patterns.length = n;
     for (const l of this.lanes) l.path.prune(beforeS - 50);
-    for (const k of this.plans.keys()) if ((k + 2) * SECTOR_LEN < beforeS) this.plans.delete(k);
+    for (const k of this.plans.keys()) if ((k + 2) * SECTOR_LEN < beforeS) { this.plans.delete(k); for (const a of this.arcades) this.rows.delete(`${a.k}/${k}`); }
   }
 
   // Where obstacles may stand in sector n.
@@ -908,32 +1003,57 @@ export class Course {
     return [Math.max(base + CLEAR_AFTER, this.start + RUN_IN), n === LAST ? ESCAPE - RUN_OUT : base + SECTOR_LEN - CLEAR_BEFORE];
   }
 
+  // Where the columns of an arcade stand in sector n: in step, a good second apart. In the open hull some are gone.
+  stations(a, n) {
+    const key = `${a.k}/${n}`; let list = this.rows.get(key);
+    if (list) return list;
+    this.rows.set(key, list = []);
+    const [lo, hi] = this.room(n), v = speedAt(n * SECTOR_LEN + 2000), rng = new Rng(hashSeed(`${this.seed}/arcade/${key}`)), gone = sectorInfo(n).def.id === 'breach' ? 0.25 : 0;
+    const count = Math.max(1, Math.round((hi - lo - 2 * PIER) / (v * (a.outer ? 1.5 : 1.25)))), step = (hi - lo - 2 * PIER - 1) / count, from = rng.range(0, 0.5);
+    for (let i = 0; i < count; i++) if (!rng.chance(gone)) list.push(lo + PIER + 0.5 + (i + from) * step);
+    return list;
+  }
+
+  // The next few columns of an arcade, or on to the next sector.
+  build(a) {
+    const n = this.sectorAt(a.end), base = n * SECTOR_LEN, s0 = Math.max(a.end, base), list = this.stations(a, n).filter((s) => s - PIER > s0).slice(0, 3);
+    if (list.length === 0) { a.end = n >= LAST ? Infinity : base + SECTOR_LEN; return; }
+    const looks = LOOKS[sectorInfo(n).def.id], rng = new Rng(hashSeed(`${this.seed}/${a.k}/${a.next++}`)), prims = [];
+    const add = (s, x, y, hs, hx, hy, look, shape = 'box') => prims.push({ s, x, y, hs, hx, hy, rot: 0, kind: 'box', look, shape, tint: rng.next(), motion: null, gate: false, grazed: false });
+    const round = looks.round && !a.outer;
+    for (const s of list) {
+      const hs = round ? a.hx : rng.range(2.2, 4.2);
+      add(s, a.x, 0, hs, a.hx, TALL, looks.pier, round ? 'cylY' : 'box');
+      // Base and capital, out of the ship's reach.
+      if (!a.outer) for (const k of [-1, 1]) add(s, a.x, k * 21.5, hs + 1.2, a.hx + 1.8, 3, looks.cap);
+    }
+    const s1 = list.at(-1) + PIER + SHIP.hl;
+    this.patterns.push({ id: this.count++, lane: a.k, type: 'arcade', sector: n, s0, s1, prims, gates: [], cells: [] });
+    a.end = s1 + 0.01;
+  }
+
   // The bulkheads of sector n, the same for every lane: { clear: nothing of the lanes stands from here on, walls, ... }.
   plan(n) {
     let plan = this.plans.get(n);
     if (plan) return plan;
     this.plans.set(n, plan = []);
     const [lo, hi] = this.room(n), rng = new Rng(hashSeed(`${this.seed}/hall/${n}`));
-    const v = speedAt(n * SECTOR_LEN + 2500), d = difficultyAt(n * SECTOR_LEN + 2500), rots = MIX[sectorInfo(n).def.id].rots;
-    const wall = (rot, L = lerp(8, 5, d) * rng.range(0.95, 1.08), G = lerp(1.2, 0.86, d)) => {
-      // Neighbours ask for different angles, so there is always a choice.
-      const list = [];
-      for (let k = 0; k < 2 * LANES + 1; k++) { let r; do r = rot ?? rng.pick(rots); while (rot === undefined && k > 0 && rng.chance(0.9) && Math.abs(rollDiff(r, list[k - 1])) < 0.1); list.push(r); }
-      return { s: 0, hs: rng.range(2, 3.6), rots: list, L, G };
-    };
-    if (n === 0 && this.start === 0) {                  // the lessons
-      const a = { clear: 0, hop: 6, walls: [wall(0, 8, 1.4)] }, b = { clear: 0, hop: 7, walls: [wall(UP, 8, 1.24)] };
-      a.walls[0].s = 2250; a.clear = 2250 - 2.1 * v;
+    const v = speedAt(n * SECTOR_LEN + 2500), d = difficultyAt(n * SECTOR_LEN + 2500);
+    // About one in three leaves no way for a level ship.
+    const wall = (lesson = 0, turn = rng.chance(0.34)) => ({ s: 0, hs: rng.range(2, 3.6), turn, lesson });
+    if (n === 0 && this.start === 0) {                  // the lessons: a way for everyone, and then one for those who turn
+      const a = { clear: 0, hop: 6, walls: [wall(1, false)] }, b = { clear: 0, hop: 7, walls: [wall(2, true)] };
+      a.walls[0].s = 1640; a.clear = 1640 - 2.1 * v;                // twelve seconds in
       b.walls[0].s = a.walls[0].s + 3.6 * v; b.clear = a.walls[0].s;
       plan.push(a, b);
       return plan;
     }
-    const count = 2, lead = v * lerp(1.95, 1.2, d), after = v * 1.3;
+    const count = 2, lead = v * 2.15, after = v * 1.4;
     let used = 0;
     for (let i = 0; i < count; i++) {
-      const walls = [wall()], b = { clear: 0, hop: 11, walls, depth: 2 * walls[0].hs, open: null };
-      if (d > 0.1 && rng.chance(0.3)) { walls.push(wall()); b.depth += 2 * walls[1].hs + v * lerp(1.9, 1.3, d); }
-      else if (d > 0.1 && rng.chance(0.35)) b.open = doors(rng, v, d);
+      const walls = [wall()], b = { clear: 0, hop: 11, walls, depth: 2 * walls[0].hs, open: false };
+      if (d > 0.1 && rng.chance(0.3)) { walls.push(wall()); b.depth += 2 * walls[1].hs + v * lerp(1.9, 1.5, d); }
+      else if (d > 0.1 && rng.chance(0.35)) b.open = true;          // its slots slide shut as you come
       plan.push(b); used += lead + b.depth + after;
     }
     // The last one often stands right before the gateway, which leaves the lanes more room of their own.
@@ -956,15 +1076,17 @@ export class Course {
     const { def, lap } = sectorInfo(n), v = speedAt(s0 + 1000);
     const rng = new Rng(hashSeed(`${this.seed}/${lane.k}/${lane.count}`));
     const lesson = this.start === 0 && n === 0;
-    const room = (hi - Math.max(lo, s0 + (lane.blocked ? 1.3 : 1.15) * v)) / v;      // seconds of space for obstacles
+    const room = (hi - Math.max(lo, s0 + (lane.blocked ? 1.5 : 1.25) * v)) / v;      // seconds of space for obstacles
     let type;
-    if (lesson) type = LESSONS[Math.abs(lane.k)][lane.count - (bulk ? 0 : 2)] ?? null, type = room < 2.6 ? null : type;
+    if (lesson) type = LESSONS[Math.abs(lane.k) % 3][lane.count - (bulk ? 0 : 2)] ?? null, type = room < 2.6 ? null : type;
     else type = this.choose(rng, lane, n, def, lap, room);
-    if (type === null && !bulk) { lane.end = n >= LAST ? Infinity : base + SECTOR_LEN; lane.blocked = false; return; }
-    type ??= 'bulkhead';
+    if (type === null && !bulk && (n < LAST || lane.out)) { lane.end = n >= LAST ? Infinity : base + SECTOR_LEN; lane.blocked = false; return; }
+    type ??= bulk ? 'bulkhead' : 'sprint';
+    if (type === 'sprint') lane.out = true;
 
-    const b = new Builder(lane, type, rng, s0, lo, type === 'bulkhead' ? end : hi, { easy: lesson && type !== 'bulkhead' ? {} : null, bulk: type === 'bulkhead' ? bulk : null });
-    (type === 'bulkhead' ? bulkhead : PATTERNS[type].make)(b);
+    const b = new Builder(lane, type, rng, s0, lo, type === 'bulkhead' ? end : hi, { easy: !lesson || type === 'bulkhead' ? 0 : lane.count === 0 ? 2 : 1, bulk: type === 'bulkhead' ? bulk : null });
+    (type === 'bulkhead' ? bulkhead : type === 'sprint' ? sprint : PATTERNS[type].make)(b);
+    if (PATTERNS[type]?.loose && b.easy < 2) b.stop();
     if (n > 0 && s0 === base) b.welcome();
     const made = b.finish();
     this.patterns.push({ id: this.count++, lane: lane.k, type, sector: n, ...made });

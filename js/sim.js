@@ -1,8 +1,10 @@
 // One run: flight, collisions, scoring. Pure: Node and browser. Everything advances in short sub-steps,
 // so the result hardly depends on the frame rate.
-import { SHIP, LANE, BOUNDS, STEER, ROLL, ARC, BOOST, BLAST, ESCAPE, VIEW_AHEAD, VIEW_BEHIND, speedAt, lateralMax } from './config.js';
+import { SHIP, LANE, BOUNDS, STEER, ROLL, ARC, BOOST, BLAST, ESCAPE, SECTOR_LEN, VIEW_AHEAD, VIEW_BEHIND, speedAt, lateralMax } from './config.js';
 import { Course, difficultyAt } from './course.js';
+import { LAST } from './sectors.js';
 import { primClearance, rollDiff, reachS } from './collide.js';
+import { Rng, hashSeed } from './rng.js';
 
 const Q = ROLL.detent, UP = Math.PI / 2;
 const SUB = 1 / 240;
@@ -18,8 +20,10 @@ const num = (v, d) => (Number.isFinite(v) ? v : d);
 const NO_INPUT = { mode: 'stick', px: 0, py: 0, ax: 0, ay: 0, rollHold: 0, tapL: false, tapR: false, flip: false, boost: false };
 const MILES = [10000, 25000, 50000, 75000, 90000, 98800];
 const CATCH = { early: 0.95, late: 0.5, reach: 2.2, pull: 16, roll: 0.42 };       // aim assist, see guide()
-const ASIDE = 30;                       // metres to either side in which a gate of another lane still counts
-const DEARER = 0.5;                     // each shield takes this much more charge than the one before
+const NEAR = LANE / 2 + WHOOSH.near + 2;   // a lane keeps to itself: whoever is further from its middle meets nothing of it
+const ASIDE = 34;                       // metres to either side in which an opening of a bulkhead has to do with the ship
+const LINE = 0.6;                       // seconds: how far its present course is followed to tell where the ship is going
+const DEARER = 0.35;                    // each shield takes this much more charge than the one before
 const GRACE = { out: 0.3, look: 0.6, most: 2.6 };   // seconds, see immunity()
 
 export class Sim {
@@ -32,11 +36,13 @@ export class Sim {
     // rollTo: the roll the ship is turning to. Collisions use roll; bank is only for show.
     this.ship = { s, x: lane * LANE, y: 0, vx: 0, vy: 0, roll: 0, rollVel: 0, rollTo: 0, bank: 0, speed: speedAt(s), cruise: speedAt(s), boost: 0, invuln: 0 };
     this.fuel = 1; this.boosting = false; this.dry = false;      // dry: ran out while the button was down
+    this.flare = { sector: -1, from: 0, to: 0, end: 0 }; this.flaring = false;       // see closing()
     this.lead = BLAST.lead; this.danger = 0; this.hot = false; this.escaped = false;
     this.arc = 0; this.shield = false; this.shields = 0;
     this.cmd = { ...NO_INPUT };
-    this.stats = { dist: s, threads: 0, perfects: 0, grazes: 0, cells: 0, topSpeed: speedAt(s), streak: 0, bestStreak: 0 };
+    this.stats = { dist: s, windows: 0, needles: 0, threads: 0, perfects: 0, grazes: 0, cells: 0, topSpeed: speedAt(s), streak: 0, bestStreak: 0 };
     this.nextGate = null; this.align = 0;
+    this.through = null;                // the opening the ship went through last: the camera follows it there
     this.events = [];
     this.wantX = 0; this.spinning = false; this.flipDir = 1; this.sector = startSector; this.quiet = 0; this.wreck = 0; this.pressed = false; this.scraped = 0;
     this.near = [];                     // prims the ship can meet during this step
@@ -52,7 +58,7 @@ export class Sim {
     this.time += dt;
     if (!this.alive) { this.drift(dt); return; }
 
-    course.extend(ship.s + VIEW_AHEAD + 300, 2);       // a little per step, far ahead: no hitch
+    course.extend(ship.s + VIEW_AHEAD + 300, 1);       // one pattern of one lane per step, far ahead: no hitch
     course.prune(ship.s - VIEW_BEHIND - 40);
     input = this.tidy(input);
     this.taps(input);
@@ -208,9 +214,12 @@ export class Sim {
     const time = Math.max(0, g.from - SHIP.hl - ship.s) / ship.speed;
     if (time > look || Math.abs(rollDiff(ship.rollTo, g.rot)) > CATCH.roll) return w;
     const dx = ship.x - g.x, dy = ship.y - g.y, c = Math.cos(g.rot), s = Math.sin(g.rot);
-    const along = Math.abs(dx * c + dy * s) - g.halfLen, off = dy * c - dx * s;
+    // In a window any place will do, so there is only its rim to be kept off.
+    const slack = g.worth ? 0 : Math.max(0, g.halfGap - SHIP.hh - 0.6), side = dy * c - dx * s, off = Math.sign(side) * Math.max(0, Math.abs(side) - slack);
+    if (off === 0 && !g.worth) return w;
+    const along = Math.abs(dx * c + dy * s) - g.halfLen;
     if (along > 1.5) return w;
-    const miss = Math.abs(off + w * Math.min(time, point ? 1 / STEER.pointGain : 1)) / (g.halfGap + CATCH.reach * (1 - 0.7 * d));
+    const miss = Math.abs(off + w * Math.min(time, point ? 1 / STEER.pointGain : 1)) / (g.halfGap - slack + CATCH.reach * (1 - 0.7 * d));
     if (miss >= 1) return w;
     const to = clamp(-off / Math.max(time * 0.7, 0.12), -CATCH.pull, CATCH.pull);
     const hold = (1 - miss * miss) * (1 - time / look) * (1 - 0.75 * d);
@@ -222,7 +231,8 @@ export class Sim {
   gather(s0, s1) {
     const near = this.near; near.length = 0;
     for (const p of this.course.patterns) {
-      if (p.s1 + SHIP.hl < s0 || p.s0 - SHIP.hl > s1) continue;
+      if (p.s0 - SHIP.hl > s1) break;
+      if (p.s1 + SHIP.hl < s0 || Math.abs(p.lane * LANE - this.ship.x) > NEAR) continue;
       for (const q of p.prims) { const r = reachS(q); if (q.s + r >= s0 && q.s - r <= s1) near.push(q); }
     }
   }
@@ -284,17 +294,21 @@ export class Sim {
     const { ship, stats } = this;
     for (const p of this.course.patterns) {
       if (p.s0 > s1) break;
-      if (p.s1 < s0) continue;
+      if (p.s1 < s0 || Math.abs(p.lane * LANE - ship.x) > NEAR) continue;
       for (const g of p.gates) {
         if (g.s <= s0 || g.s > s1) continue;
         const fit = this.fit(g);
         if (fit === null) continue;
+        this.through = g;
+        // A window is a way like any other, but it takes no skill and pays nothing. A needle pays double.
+        if (g.worth === 0) { stats.windows++; this.events.push({ type: 'pass', gate: g }); continue; }
         const perfect = Math.abs(fit.roll) < PERFECT.roll && Math.abs(fit.off) < PERFECT.offset * g.halfGap;
+        if (g.worth > 1) stats.needles++;
         stats.threads++; stats.streak++;
         stats.bestStreak = Math.max(stats.bestStreak, stats.streak);
         if (perfect) stats.perfects++;
-        this.charge(perfect ? ARC.perfect : ARC.thread);
-        this.refuel(BOOST.thread);
+        this.charge((perfect ? ARC.perfect : ARC.thread) * g.worth);
+        this.refuel(BOOST.thread * g.worth);
         this.events.push({ type: 'thread', perfect, gate: g });
       }
       for (const c of p.cells) {
@@ -358,8 +372,20 @@ export class Sim {
     this.events.push(ev);
   }
 
-  // How much faster than a cruising ship the fire is.
-  closing(s) { return BLAST.close[0] + (BLAST.close[1] - BLAST.close[0]) * difficultyAt(s) ** 7; }
+  // How much faster than a cruising ship the fire is. When and where it flares up follows from the seed, so that a
+  // course is the same chase for everyone.
+  closing(s) {
+    const d = difficultyAt(s), n = this.course.sectorAt(s), { flare } = this, F = BLAST.flare;
+    if (flare.sector !== n && s >= flare.end) {
+      const r = new Rng(hashSeed(`${this.course.seed}/fire/${n}`)), v = speedAt((n + 1) * SECTOR_LEN), on = n === 0 || r.chance(F.chance);
+      flare.sector = n; flare.from = on && n < LAST ? (n + 1) * SECTOR_LEN - v * r.range(...F.before) : ESCAPE; flare.to = flare.from + v * F.last; flare.end = on ? flare.to + v * F.last : 0;
+    }
+    const on = s >= flare.from && s < flare.to, pace = BLAST.close[0] + (BLAST.close[1] - BLAST.close[0]) * d ** 7;
+    if (on && !this.flaring) this.events.push({ type: 'flare' });
+    this.flaring = on;
+    if (on) return pace + F.pull * Math.max(0, this.lead - F.to[0] - (F.to[1] - F.to[0]) * d);
+    return s >= flare.to && s < flare.end ? pace - F.ebb : pace;
+  }
 
   // How long a broken shield protects. In a row of walls each hides the next, so one that comes right after
   // the usual time is let through as well: the first wall that counts has always been in plain view first.
@@ -369,7 +395,7 @@ export class Sim {
     for (const p of course.patterns) for (const g of p.gates) {
       const at = (g.s - ship.s) / ship.speed;
       if (Math.abs(g.x - ship.x) > ASIDE + 6) continue;
-      if (g.kind === 'slit' && at > t && at < t + GRACE.look && at < GRACE.most) t = at + 0.05;
+      if (g.kind !== 'gap' && at > t && at < t + GRACE.look && at < GRACE.most) t = at + 0.05;
     }
     return t;
   }
@@ -383,25 +409,30 @@ export class Sim {
     ship.speed *= k; ship.vx *= k; ship.vy *= k; ship.rollVel *= k; ship.bank *= k;
   }
 
-  // The nearest gate ahead that has to do with the ship: one in its lane, or not far to the side. Of several
-  // at the same distance, the one most in line with the ship.
+  // The next wall is the one in the lane the ship will be in when it gets there. Of its openings the next gate is the
+  // one most in line with where the ship is flying. A turned wing speaks for the slots at that angle, and the present
+  // choice is not dropped for a hair's breadth.
   findGate() {
-    const { ship } = this, lane = Math.round(ship.x / LANE);
+    const { ship } = this;
     let best = null, off = 0;
     for (const p of this.course.patterns) {
       if (best !== null && p.s0 > best.s) break;
+      const side = Math.abs(p.lane * LANE - ship.x);
+      if (side > LANE + ASIDE) continue;
       for (const g of p.gates) {
         if (g.s <= ship.s || (best !== null && g.s > best.s + 0.01)) continue;
-        const dx = ship.x - g.x, dy = ship.y - g.y;
-        if (g.lane !== lane && Math.abs(dx) > ASIDE) continue;
-        const c = Math.cos(g.rot), n = Math.sin(g.rot);
-        const o = Math.abs(dy * c - dx * n) + Math.max(0, Math.abs(dx * c + dy * n) - g.halfLen);
+        const t = Math.min(LINE, (g.s - ship.s) / ship.speed), x = ship.x + ship.vx * t, dx = x - g.x, dy = ship.y + ship.vy * t - g.y;
+        // A bulkhead stands in all lanes at once, so there the slot across the border counts as well.
+        if (p.type === 'bulkhead' ? Math.abs(dx) > ASIDE : Math.abs(clamp(x, -BOUNDS.x, BOUNDS.x) - p.lane * LANE) > LANE / 2 + 1) continue;
+        const c = Math.cos(g.rot), n = Math.sin(g.rot), out = (d, half) => Math.max(0, Math.abs(d) - half);
+        const o = Math.hypot(out(dx * c + dy * n, g.halfLen - SHIP.hw), g.worth ? dy * c - dx * n : out(dy * c - dx * n, g.halfGap - SHIP.hw))
+          + (g.worth ? 2.5 * Math.abs(rollDiff(ship.rollTo, g.rot)) : 1.5) - (g === this.nextGate ? 1 : 0);
         if (best === null || g.s < best.s - 0.01 || o < off) { best = g; off = o; }
       }
     }
     // Sliding sideways past a fence is not news, only the next row is.
     if (best !== null && (this.nextGate === null || best.s !== this.nextGate.s)) this.events.push({ type: 'gate', gate: best });
     this.nextGate = best;
-    this.align = best === null ? 0 : 1 - Math.min(1, Math.abs(rollDiff(ship.roll, best.rot)) / UP);
+    this.align = best === null ? 0 : best.worth === 0 ? 1 : 1 - Math.min(1, Math.abs(rollDiff(ship.roll, best.rot)) / UP);      // any roll fits a window
   }
 }
