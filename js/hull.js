@@ -188,7 +188,7 @@ const FRAG = /* glsl */`
       vec3 g = vC.rgb*vC.a;
       if (vD.x < -4.5) {
         float v = abs(vUv.y);
-        if (vD.x < -6.5) g *= pow(1. - v, 1.6)*(.88 + .12*sin(uTime*1.6 + vD.z*40.));      // a window: a soft tube, breathing
+        if (vD.x < -6.5) g *= pow(max(1. - v, 0.), 1.6)*(.88 + .12*sin(uTime*1.6 + vD.z*40.));      // a window: a soft tube, breathing
         else if (vD.x < -5.5) {               // a needle: something runs along it that will not keep still
           float a = vW.x + vW.y, n = vnoise(vec2(a*.55 - uTime*7., uTime*3. + vD.z*9.))*.6 + vnoise(vec2(a*1.7 + uTime*11., 3.))*.4;
           g *= .5 + 2.4*n*n;
@@ -324,11 +324,11 @@ export class Parts {
     const list = moves ? this.spare : this.free, i = list.length ? list.pop() : this.top < this.last ? (moves ? --this.last : this.top++) : -1;
     if (i < 0) { this.dropped++; return -1; }
     const { k } = this, f = FORMS[form], { hx, hy, hz } = o, light = o.layer < 0, r = form === 'arch' ? hx + hy : Math.hypot(hx, hy, hz);
-    // It is drawn until it is a faint dot, or a hair however long. thin: of its three sizes the middle one
+    // In clear air it is drawn until it is a faint dot, or a hair however long. thin: of its three sizes the middle one
     const long = form === 'arch' ? hx * o.len / 2 : Math.max(hx, hy, hz), thin = form === 'arch' ? Math.max(hy, hz) : form === 'truss' ? o.bevel * 2 : hx + hy + hz - long - Math.min(hx, hy, hz);
     write(this.data, i * STRIDE, o); this.touch(i);
     this.form[i] = CODE[form]; this.size[i] = r;
-    this.fine[i] = f.fine ? (f.fine(o, k) + r) ** 2 : 0; this.fair[i] = f.fair ? (f.fair(o, k) + r) ** 2 : 0; this.gone[i] = (k * (light ? thin / 0.03 : Math.min(thin / 0.12, Math.sqrt(thin * long) / 0.5)) + r) ** 2;
+    this.fine[i] = f.fine ? (f.fine(o, k) + r) ** 2 : 0; this.fair[i] = f.fair ? (f.fair(o, k) + r) ** 2 : 0; this.gone[i] = (k * (light ? thin / 0.03 : Math.min(thin / 0.05, Math.sqrt(thin * long) / 0.5)) + r) ** 2;
     this.count++;
     return i;
   }
@@ -347,20 +347,22 @@ export class Parts {
     }
     // The camera's axes and its field of view. Everything is bent with the vessel first, as in arcBend().
     const e = camera.matrixWorld.elements, P = camera.projectionMatrix.elements, tx = 1 / P[0], ty = 1 / P[5], wx = Math.hypot(1, tx), wy = Math.hypot(1, ty);
-    const cx = e[12], cy = e[13], cz = e[14] - U.uBase.value, bend = U.uBend.value, bx = bend.x, by = bend.y, far = U.uFar.value * 0.975;
+    const cx = e[12], cy = e[13], cz = e[14] - U.uBase.value, bend = U.uBend.value, bx = bend.x, by = bend.y, far = U.uFar.value * 0.975, haze = U.uFogD.value;
     const rx = e[0], ry = e[1], rz = e[2], ux = e[4], uy = e[5], uz = e[6], kx = e[8], ky = e[9], kz = e[10];
     for (const l of lists) l.n = 0;
     for (const g of groups) {
+      let clear = 1;                       // how much of it the haze lets through at best, squared
       { // the whole group at once
-        const f = cz + (g.s0 + g.s1) / 2, q = f > 0 ? f * f : 0, x = (g.x0 + g.x1) / 2 - cx + bx * q, y = by * q - cy, z = -f, r = Math.hypot((g.s1 - g.s0) / 2 + 40, (g.x1 - g.x0) / 2 + 40, 240);
-        const d = -(x * kx + y * ky + z * kz); if (d < -r || Math.abs(x * rx + y * ry + z * rz) > Math.max(0, d) * tx + r * wx || Math.hypot(x, z) - r > far) continue;
+        const f = cz + (g.s0 + g.s1) / 2, q = f > 0 ? f * f : 0, x = (g.x0 + g.x1) / 2 - cx + bx * q, y = by * q - cy, z = -f, w = Math.hypot((g.s1 - g.s0) / 2 + 40, (g.x1 - g.x0) / 2 + 40), r = Math.hypot(w, 240);
+        const d = -(x * kx + y * ky + z * kz), n = Math.hypot(x, z) - w; if (d < -r || Math.abs(x * rx + y * ry + z * rz) > Math.max(0, d) * tx + r * wx || n > far) continue;
+        if (n > 0) clear = Math.exp(-2 * Math.pow(n * haze, 1.35));
       }
       const ids = g.ids;
       for (let j = 0; j < ids.length; j++) {
         const i = ids[j], p = i * STRIDE, r = R[i], z = D[p + 2] - cz, q = z < 0 ? z * z : 0, x = D[p] - cx + bx * q, y = D[p + 1] - cy + by * q;
         const d = -(x * kx + y * ky + z * kz); if (d < -r) continue;
         const a = d > 0 ? d : 0; if (Math.abs(x * rx + y * ry + z * rz) > a * tx + r * wx || Math.abs(x * ux + y * uy + z * uz) > a * ty + r * wy) continue;
-        const dd = x * x + y * y + z * z; if (dd > gone[i] || dd > (far + r) * (far + r)) continue;
+        const dd = x * x + y * y + z * z; if (dd > (D[p + 3] < 0 ? gone[i] : gone[i] * clear) || dd > (far + r) * (far + r)) continue;      // light carries further than metal
         const l = lists[TURN[F[i] + (dd < fine[i] ? 0 : dd < fair[i] ? 1 : 2)]]; if (l.n < l.ids.length) l.ids[l.n++] = i;
       }
     }
