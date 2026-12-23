@@ -1,12 +1,15 @@
-// Effects: dust and speed streaks, sparks, pulses, shield fragments, fireball. Every system is one draw call with a
+// Effects: dust and speed streaks, embers, sparks, pulses, shield fragments, fireball, and the fire that closes in
+// from the edges of the picture. Every system is one draw call with a
 // fixed pool; particles are written once when they are born and the GPU works out the rest from the clock.
 // Except for the dust, everything lives in the ship's frame: at 100 m/s anything left behind in the world is gone
 // before it can be seen.
 import * as THREE from '../vendor/three.module.min.js';
 import { arcMaterial, U as SHARED } from './glsl.js';
+import { SCALE } from './ship.js';
 
 const { sin, cos, min, max, hypot, exp, PI, random } = Math;
 const rnd = (a, b) => a + (b - a) * random();
+const SHELL = `(vec3(2.02,.52,2.62)*${SCALE.toFixed(3)})`, WING = 1.62 * SCALE, NOZZLE = [0.60 * SCALE, 1.9 * SCALE];   // see ship.js
 
 // Additive light, plus optional shading of what is behind it (alpha) for the White Archive, where light cannot show.
 const BLEND = {
@@ -65,11 +68,11 @@ const DUST_VERT = /* glsl */`
     float ahead = mod(cameraPosition.z - aSeed.z*box.z, box.z);
     vec2 r = mod(aSeed.xy*box.xy - cameraPosition.xy, box.xy) - box.xy*.5;
     vec3 a = vec3(cameraPosition.xy + r, cameraPosition.z - ahead);
-    float big = step(.80, aSeed.w), len = uRate*mix(.0065, .020, big)*(.45 + .9*uSpeed), thin;
+    float big = step(.80, aSeed.w), len = uRate*mix(.0065, .020, big)*(.45 + .9*uSpeed)*(1. + 1.2*uBoost), thin;
     vec3 p = streak(a, a - vec3(0.,0.,len), aQuad, mix(.007, .013, big), thin);
     float rad = length(r);
     vG = smoothstep(1.5, 9., ahead)*smoothstep(${DUST_LEN.toFixed(1)}, 38., ahead)*smoothstep(1.2, 5., rad)*smoothstep(25., 14., rad);
-    vG *= thin*mix(.42, .80, big)*(.35 + 1.4*uSpeed); vX = aQuad.y; vL = vec2(aQuad.x, big);
+    vG *= thin*mix(.42, .80, big)*(.35 + 1.4*uSpeed)*(1. + .8*uBoost); vX = aQuad.y; vL = vec2(aQuad.x, big);
     ${PLACE}
   }`;
 const DUST_FRAG = /* glsl */`
@@ -79,6 +82,80 @@ const DUST_FRAG = /* glsl */`
     float a = vG*max(1. - vX*vX, 0.)*max(sin(vL.x*PI), 0.);     // multisampling reads a little past the edge, hence max()
     vec3 c = mix(uFogB, uFogA, .45)*1.3 + uLamp*.10 + .10;
     outColor = vec4(c*a*(1. - day), a*day*.55);
+  }`;
+
+// ---------------------------------------------------------------- boost: long lines of air rushing back past the ship
+const LINES = 110, LINE_LEN = 128;
+const LINE_VERT = /* glsl */`
+  in vec2 aQuad; in vec4 aSeed; uniform float uRush; out float vX, vG, vY;
+  ${STREAK}
+  void main(){
+    if (uBoost < .02) ${DEAD}
+    float a = aSeed.x*2.*PI, r = mix(6.5, 23., aSeed.y*aSeed.y), thin, len = mix(9., 34., aSeed.w)*uBoost;
+    float ahead = ${LINE_LEN.toFixed(1)}*fract(aSeed.z - uRush*mix(.8, 1.25, aSeed.w)) - 8.;
+    vec3 c = vec3(cameraPosition.xy + vec2(cos(a), sin(a))*r, cameraPosition.z - ahead);
+    vec3 p = streak(c, c - vec3(0.,0.,len), aQuad, mix(.012, .035, aSeed.w*aSeed.w), thin);
+    vG = uBoost*uBoost*smoothstep(-6., 6., ahead)*smoothstep(112., 50., ahead)*thin*mix(.4, 1., aSeed.w); vX = aQuad.y; vY = aQuad.x;
+    ${PLACE}
+  }`;
+const LINE_FRAG = /* glsl */`
+  in float vX, vG, vY;
+  void main(){
+    ${DAY}
+    float a = vG*max(1. - vX*vX, 0.)*pow(max(sin(vY*PI), 0.), .7);
+    outColor = vec4((vec3(.95,1.05,1.25) + uLamp*.35)*a*1.5*(1. - day), a*day*.6);
+  }`;
+
+// ---------------------------------------------------------------- embers: driven by a wind of their own through a box that travels with the camera
+const MOTES = 380, MOTE_BOX = 64;               // divides REBASE too
+const MOTE_VERT = /* glsl */`
+  in vec2 aQuad; in vec4 aSeed; uniform vec3 uDrift[3], uTrace[3]; uniform float uMotes, uHeat, uT; out float vX, vG, vY, vS;
+  ${STREAK}
+  void main(){
+    if (aSeed.w >= uMotes) ${DEAD}
+    int k = int(fract(aSeed.w*57.)*2.999);
+    vec3 at = cameraPosition - vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])*22., s = aSeed.xyz*40. + uT*vec3(2.3,2.9,1.9);
+    vec3 a = at + mod(aSeed.xyz*${MOTE_BOX.toFixed(1)} + uDrift[k] + sin(s)*.7*uHeat - at, ${MOTE_BOX.toFixed(1)}) - ${(MOTE_BOX / 2).toFixed(1)};
+    float d = length(a - cameraPosition), big = fract(aSeed.w*91.), thin;
+    vec3 tail = uTrace[k] + cos(s)*.05*uHeat; float l = length(tail); if (l < .05) tail = vec3(0.,.05,0.);
+    vec3 p = streak(a, a - tail, aQuad, mix(.012, .042, big*big*big), thin);
+    vG = smoothstep(1.2, 5., d)*smoothstep(48., 22., d)*thin*(.45 + .55*sin(uT*(9. + 20.*big) + aSeed.x*80.)*uHeat); vX = aQuad.y; vY = aQuad.x; vS = big;
+    ${PLACE}
+  }`;
+const MOTE_FRAG = /* glsl */`
+  in float vX, vG, vY, vS; uniform float uHeat;
+  void main(){
+    ${DAY}
+    float a = max(vG, 0.)*max(1. - vX*vX, 0.)*smoothstep(1., .3, vY)*smoothstep(0., .12, vY);
+    vec3 c = mix(vec3(.55,.75,1.1)*.9, mix(vec3(4.2,.62,.05), vec3(8.,3.6,1.1), vS), uHeat);
+    outColor = vec4(c*a, a*day*.7);
+  }`;
+
+// ---------------------------------------------------------------- the fire closing in: tongues and smoke from the edges of the picture
+// A frame of four strips, so nothing is spent on the middle. uFlood pushes it all the way in when the fire takes the ship.
+const EDGE_VERT = /* glsl */`
+  in vec3 position; uniform float uFlood; out vec2 vP;
+  void main(){ vP = position.xy*mix(1., mix(.42, .0, smoothstep(0., .3, uFlood)), position.z); gl_Position = vec4(vP, 0., 1.); }`;
+const EDGE_FRAG = /* glsl */`
+  in vec2 vP; uniform float uT, uFlood, uAspect;
+  float h3(vec3 p){ p = fract(p*vec3(.1031,.1030,.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y)*p.z); }
+  float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); vec2 e = vec2(0.,1.);
+    return mix(mix(mix(h3(i), h3(i+e.yxx), f.x), mix(h3(i+e.xyx), h3(i+e.yyx), f.x), f.y), mix(mix(h3(i+e.xxy), h3(i+e.yxy), f.x), mix(h3(i+e.xyy), h3(i+e.yyy), f.x), f.y), f.z); }
+  void main(){
+    vec2 a = abs(vP), q = vP*vec2(uAspect, 1.); float r = pow(pow(a.x, 4.) + pow(a.y, 4.), .25), len = max(length(q), .02);
+    float on = smoothstep(0., .16, uFire), reach = mix(1.22, .86, uFire*uFire*(3. - 2.*uFire)) + .03*sin(uT*2.3) - uFlood*1.35;
+    reach -= .05*smoothstep(.3, -1., vP.y)*uFire;            // it climbs from below
+    if (r < reach - .52) discard;
+    // Coordinates that stream inwards: the direction gives the tongue, the log of the radius carries it along.
+    vec3 s = vec3(q/len*2.5, log(len)*1.5 + uT*1.25); s.xy += (n3(s*1.3 + 7.) - .5)*.7;
+    float n = n3(s)*.5 + n3(s*vec3(2.3,2.3,1.7) + vec3(3.,1.,uT*.9))*.27 + n3(s*vec3(5.1,5.1,3.1) + vec3(0.,9.,uT*1.9))*.15 + n3(s*vec3(11.,11.,6.) + vec3(5.,0.,uT*3.1))*.08;
+    float x = (r - reach)*2.1 + (n - .5)*2.3;                 // > 0: inside the fire
+    float den = smoothstep(-.12, .62, x)*on, heat = smoothstep(.10, 1.30, min(x, .62 + .1*uFlood) + (n - .5)*2.1);
+    float smoke = smoothstep(-.95, .35, x + (n3(s*vec3(1.7,1.7,1.1) + 20.) - .5)*.9)*on;
+    vec3 fire = vec3(1.7*heat, .62*heat*heat, .20*heat*heat*heat*heat)*(.35 + 1.5*heat) + vec3(.34,.045,.005)*den;
+    fire *= 1. + .5*uFlood;
+    float soot = smoke*mix(.42, .92, max(uFlood, den));
+    outColor = vec4(fire*den + vec3(.05,.016,.006)*smoke, clamp(soot, 0., .97));
   }`;
 
 // ---------------------------------------------------------------- sparks
@@ -150,7 +227,7 @@ const SHARD_VERT = /* glsl */`
   in vec3 position, aMid, aBary; uniform float uShard, uRoll; uniform vec3 uAt; out vec3 vB; out float vH;
   void main(){
     if (uShard < 0. || uShard > .75) ${DEAD}
-    vec3 h = hash33(aMid*37.1 + 9.), k = normalize(h - .5), r = vec3(2.02,.52,2.62); vH = h.x; vB = aBary;
+    vec3 h = hash33(aMid*37.1 + 9.), k = normalize(h - .5), r = ${SHELL}; vH = h.x; vB = aBary;
     float t = uShard, d = (1. - exp(-3.2*t))/3.2, a = (h.y*10. + 3.)*t;
     vec3 q = (position - aMid)*r*(1. - .55*t);
     q = q*cos(a) + cross(k, q)*sin(a) + k*dot(k, q)*(1. - cos(a));
@@ -170,13 +247,13 @@ const SHARD_FRAG = /* glsl */`
 
 // ---------------------------------------------------------------- fireball and smoke
 // One set of billboards goes from white-hot gas to dark smoke. Premultiplied blending lets a puff do both at once.
-const PUFFS = 34;
+const PUFFS = 34, WIND = new THREE.Vector3(), STILL = new THREE.Vector3(), smooth = (t) => { t = min(1, max(0, t)); return t * t * (3 - 2 * t); };
 const FIRE_VERT = /* glsl */`
-  in vec2 aQuad; uniform float uFire; uniform vec3 uAt; out vec2 vP; out float vAge, vS, vDeep;
+  in vec2 aQuad; uniform float uBall; uniform vec3 uAt; out vec2 vP; out float vAge, vS, vDeep;
   void main(){
     float id = float(gl_InstanceID); vec3 h = hash33(vec3(id*1.31, 4.7, id*.77 + 2.)), q = hash33(h*57. + 1.);
-    float core = step(id, 11.), life = mix(mix(1.1, 2.7, q.x), .75, core), t = uFire - q.y*mix(.30, .05, core);
-    if (uFire < 0. || t < 0. || t > life) ${DEAD}
+    float core = step(id, 11.), life = mix(mix(1.1, 2.7, q.x), .75, core), t = uBall - q.y*mix(.30, .05, core);
+    if (uBall < 0. || t < 0. || t > life) ${DEAD}
     vAge = t/life; vS = id; vDeep = core;
     vec3 dir = normalize((h - .5)*vec3(2.4,1.5,1.6));
     float d = (1. - exp(-2.6*t))/2.6;
@@ -188,20 +265,20 @@ const FIRE_VERT = /* glsl */`
     ${PLACE}
   }`;
 const FIRE_FRAG = /* glsl */`
-  in vec2 vP; in float vAge, vS, vDeep; uniform float uFire;
+  in vec2 vP; in float vAge, vS, vDeep; uniform float uBall;
   float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
     return mix(mix(hash21(i), hash21(i+vec2(1,0)), f.x), mix(hash21(i+vec2(0,1)), hash21(i+vec2(1,1)), f.x), f.y); }
   void main(){
     float r = length(vP); if (r > 1.) discard;
-    vec2 q = vP*2.1 + vS*7.3; q += (vn(q*1.4 + uFire*.7) - .5)*1.1;
+    vec2 q = vP*2.1 + vS*7.3; q += (vn(q*1.4 + uBall*.7) - .5)*1.1;
     float n = vn(q)*.52 + vn(q*2.1 + 3.)*.27 + vn(q*4.3 + 8.)*.14 + vn(q*8.7)*.07;
     float body = 1. - r*r, den = smoothstep(.22, .60, body*.80 + (n - .5)*1.5 - vAge*.20);
     den *= smoothstep(1., .45, vAge)*mix(.92, 1., vDeep);
     if (den < .004) discard;
     // Bright gas shows through cracks in the soot: heat follows the noise, so a puff never reads as a flat disc.
-    float t = exp(-uFire*mix(2.2, 3.0, vDeep))*(.10 + 2.7*smoothstep(.30, .85, n)*body);
+    float t = exp(-uBall*mix(2.2, 3.0, vDeep))*(.10 + 2.7*smoothstep(.30, .85, n)*body);
     vec3 fire = vec3(2.9*t, 1.35*t*t, 1.0*t*t*t*t)*t;
-    vec3 smoke = (uAmbT*.09 + uAmbB*.05 + uFogB*.03)*(.35 + 1.1*n) + vec3(1.,.36,.10)*exp(-uFire*2.)*.16*n;
+    vec3 smoke = (uAmbT*.09 + uAmbB*.05 + uFogB*.03)*(.35 + 1.1*n) + vec3(1.,.36,.10)*exp(-uBall*2.)*.16*n;
     den *= mix(1., .55, smoothstep(.25, .65, vAge));
     outColor = vec4(min(smoke + fire, vec3(8.))*den, den*.96);
   }`;
@@ -211,7 +288,8 @@ export class Fx {
   constructor() {
     const u = this.u = {
       uT: { value: 0 }, uAt: { value: new THREE.Vector3() }, uRate: { value: 70 },
-      uShard: { value: -1 }, uRoll: { value: 0 }, uFire: { value: -1 },
+      uShard: { value: -1 }, uRoll: { value: 0 }, uBall: { value: -1 }, uRush: { value: 0 }, uAspect: { value: 1.6 }, uFlood: { value: 0 },
+      uDrift: { value: [0, 1, 2].map(() => new THREE.Vector3()) }, uTrace: { value: [0, 1, 2].map(() => new THREE.Vector3()) }, uMotes: { value: 0 }, uHeat: { value: 1 },
     };
     this.object = new THREE.Group();
     const add = (geometry, vertex, fragment, order) => {
@@ -219,8 +297,16 @@ export class Fx {
       m.frustumCulled = false; m.renderOrder = order; this.object.add(m);
       return m;
     };
-    const seed = new Float32Array(DUST * 4).map(random);
-    this.dust = add(quads(DUST, { aSeed: new THREE.InstancedBufferAttribute(seed, 4) }), DUST_VERT, DUST_FRAG, 10);
+    const seeds = (n) => ({ aSeed: new THREE.InstancedBufferAttribute(new Float32Array(n * 4).map(random), 4) });
+    this.dust = add(quads(DUST, seeds(DUST)), DUST_VERT, DUST_FRAG, 10);
+    this.lines = add(quads(LINES, seeds(LINES)), LINE_VERT, LINE_FRAG, 10);
+    this.motes = add(quads(MOTES, seeds(MOTES)), MOTE_VERT, MOTE_FRAG, 19);
+    const frame = new THREE.BufferGeometry(), v = [], f = [];
+    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) v.push(x, y, 0, x, y, 1);      // z: 1 on the inner edge
+    for (let i = 0; i < 8; i += 2) { const j = (i + 2) % 8; f.push(i, j, i + 1, i + 1, j, j + 1); }
+    frame.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); frame.setIndex(f);
+    this.edge = add(frame, EDGE_VERT, EDGE_FRAG, 40); this.edge.material.depthTest = false;
+    this.edge.onBeforeRender = (r, s, camera) => { u.uAspect.value = camera.aspect; };
     this.fire = add(quads(PUFFS, {}), FIRE_VERT, FIRE_FRAG, 15);
     this.sparkPool = new Pool(SPARKS, ['aA', 'aB', 'aC']);
     this.sparks = add(quads(SPARKS, this.sparkPool.attributes), SPARK_VERT, SPARK_FRAG, 17);
@@ -241,8 +327,8 @@ export class Fx {
   reset() {
     this.clock = 0;                             // keeps particle times small and exact
     this.sparkPool.clear(); this.ringPool.clear();
-    this.u.uShard.value = this.u.uFire.value = -1;
-    this.boom = -1;
+    this.u.uShard.value = this.u.uBall.value = -1; this.u.uFlood.value = 0;
+    this.boom = this.flood = -1; this.owed = 0;
     SHARED.uBoom.value.w = 0;
   }
 
@@ -251,11 +337,11 @@ export class Fx {
     this.clock += dt;
     u.uT.value = this.clock;
     u.uAt.value.set(s.x, s.y, -(s.s - U.uBase.value));
-    u.uRate.value = s.speed;
+    u.uRate.value = s.speed; u.uRush.value = (u.uRush.value + s.speed * dt * 1.5 / LINE_LEN) % 20;
     if (u.uShard.value >= 0) u.uShard.value += dt;
-    if (u.uFire.value >= 0) u.uFire.value += dt;
+    if (u.uBall.value >= 0) u.uBall.value += dt;
     this.shards.visible = u.uShard.value >= 0 && u.uShard.value < 0.75;
-    this.fire.visible = u.uFire.value >= 0 && u.uFire.value < 3.2;
+    this.fire.visible = u.uBall.value >= 0 && u.uBall.value < 3.2;
     this.sparks.visible = this.sparkPool.until > this.clock;
     this.rings.visible = this.ringPool.until > this.clock;
     if (this.boom >= 0) {                       // the fire lights the hull around it, flickering as it dies
@@ -264,6 +350,25 @@ export class Fx {
       U.uBoom.value.set(u.uAt.value.x, u.uAt.value.y, u.uAt.value.z, w);
       if (t > 1.6) this.boom = -1;
     }
+    const scene = sim.scene, fire = U.uFire.value;
+    // Embers. The blast throws them forward, faster than the ship flies.
+    const wind = scene?.wind || WIND.set(0, 0, -s.speed - 24 - 50 * fire), hold = scene ? scene.still : STILL.set(0, 0, -s.speed);
+    for (let k = 0; k < 3; k++) {
+      const g = [0.72, 1, 1.4][k], d = u.uDrift.value[k], c = u.uTrace.value[k]; c.copy(wind);
+      if (!scene) c.sub(hold).multiplyScalar(g).add(hold); else c.multiplyScalar(g);
+      d.addScaledVector(c, dt); d.set(d.x % MOTE_BOX, d.y % MOTE_BOX, d.z % MOTE_BOX); c.sub(hold).multiplyScalar(0.016);
+    }
+    u.uMotes.value = scene ? scene.motes : max(0, fire * 1.1 - 0.06); u.uHeat.value = scene ? scene.heat : 1;
+    this.motes.visible = u.uMotes.value > 0.002; this.dust.visible = !scene; this.lines.visible = U.uBoost.value > 0.02 && !scene;
+    // The fire takes the ship: it rolls over the camera, then burns down to smoke behind the result.
+    if (this.flood >= 0) { this.flood += dt; const t = this.flood; u.uFlood.value = t < 0.3 ? smooth(t / 0.3) : 1 - 0.93 * smooth((t - 0.5) / 0.9); }
+    this.edge.visible = fire > 0.002 || u.uFlood.value > 0.002;
+    // Lit engines spit.
+    if (s.boost > 0.5 && sim.alive) for (this.owed += dt * 70; this.owed >= 1; this.owed--) {
+      const m = random() < 0.5 ? -1 : 1, c = cos(s.roll), n = sin(s.roll), x = m * NOZZLE[0], a = random() * 2 * PI, v = rnd(0, 3);
+      if (!scene) this.spark(x * c, x * n, NOZZLE[1] + 0.3, cos(a) * v, sin(a) * v, rnd(16, 44), rnd(0.10, 0.26), rnd(0.008, 0.016), 0, 1.2, 0);
+    }
+    scene?.light(U);                            // a scene has the last word on the light
   }
 
   // kind: 0 steel, 1 charge, 2 ember
@@ -296,14 +401,15 @@ export class Fx {
           this.pulse(0, 0, 0, 0.22, 2.2, 3.0, 1, 0.7, 1.3, 2.2, 0.1, drift);
           for (let i = 0; i < 22; i++) {        // light thrown off both wingtips along the slot
             const side = i & 1 ? 1 : -1, a = s.roll + rnd(-0.35, 0.35), v = side * rnd(8, 26);
-            this.spark(side * 1.6 * cos(s.roll), side * 1.6 * sin(s.roll), rnd(0.4, 1.7), cos(a) * v, sin(a) * v, rnd(2, 16), rnd(0.22, 0.5), 0.016, 1, 4, 0);
+            this.spark(side * WING * cos(s.roll), side * WING * sin(s.roll), rnd(0.4, 1.7), cos(a) * v, sin(a) * v, rnd(2, 16), rnd(0.22, 0.5), 0.016, 1, 4, 0);
           }
         }
         break;
       }
       case 'graze': this.#graze(e, s); break;
-      case 'cell':
-        this.pulse(0, 0, -0.6, 0.24, 0.5, 2.0, 0, 0.45, 1.0, 1.6, 0.03, { angle: s.roll });
+      case 'cell':                              // fuel: the light is drawn in through the nose and leaves by the engines
+        this.pulse(0, 0, -0.6, 0.22, 2.3, 0.5, 0, 0.5, 1.1, 1.7, 0.03, { angle: s.roll });
+        for (const m of [-1, 1]) this.pulse(m * NOZZLE[0] * cos(s.roll), m * NOZZLE[0] * sin(s.roll), NOZZLE[1] + 0.2, 0.20, 0.9, 1.3, 1, 1.0, 1.9, 2.8, 0.1, { delay: 0.05 });
         for (let i = 0; i < 7; i++) {
           const a = i / 7 * 2 * PI + random(), v = rnd(4, 10);
           this.spark(cos(a) * 0.4, sin(a) * 0.4, -1.2, cos(a) * v, sin(a) * v, rnd(4, 14), rnd(0.16, 0.34), 0.016, 1, 5, 0);
@@ -324,7 +430,36 @@ export class Fx {
         }
         break;
       }
-      case 'crash': this.#crash(e, s); break;
+      case 'boost': if (e.on) this.#ignite(s); break;
+      case 'empty':                             // the engines choke: two late bangs and a cough of sparks
+        for (const d of [0, 0.13, 0.31]) for (const m of [-1, 1]) {
+          const x = m * NOZZLE[0] * cos(s.roll), y = m * NOZZLE[0] * sin(s.roll), late = d + rnd(0, 0.05);
+          this.pulse(x, y, NOZZLE[1] + 0.3, 0.13, 0.7, 1.1, 1, 2.2, 0.95, 0.3, 0.1, { delay: late });
+          for (let i = 0; i < 7; i++) { const a = random() * 2 * PI, v = rnd(1, 5); this.spark(x, y, NOZZLE[1], cos(a) * v, sin(a) * v, rnd(5, 24), rnd(0.2, 0.6), rnd(0.010, 0.020), 2, 1.5, 2, late); }
+        }
+        break;
+      case 'crash': if (e.look === 'blast') this.#engulf(s); else this.#crash(e, s); break;
+    }
+  }
+
+  // Boost lights: a ring of air jumps off the ship and passes over the camera.
+  #ignite(s) {
+    const o = { angle: s.roll, vz: 26 };
+    this.pulse(0, 0, 1.4, 0.50, 0.7, 8.5, 0, 2.4, 1.9, 1.5, 0.05, o);
+    this.pulse(0, 0, 1.8, 0.62, 0.4, 13, 0, 0.8, 0.62, 0.55, 0.14, { ...o, vz: 17, delay: 0.05 });
+    for (const m of [-1, 1]) {
+      const x = m * NOZZLE[0] * cos(s.roll), y = m * NOZZLE[0] * sin(s.roll);
+      this.pulse(x, y, NOZZLE[1] + 0.2, 0.20, 1.2, 2.0, 1, 2.6, 1.7, 0.9, 0.1);
+      for (let i = 0; i < 16; i++) { const a = random() * 2 * PI, v = rnd(1, 9); this.spark(x, y, NOZZLE[1] + 0.1, cos(a) * v, sin(a) * v, rnd(14, 52), rnd(0.14, 0.42), rnd(0.010, 0.022), 0, 1.6, 0); }
+    }
+  }
+
+  #engulf(s) {
+    this.flood = 0; this.boom = 0; this.u.uBall.value = 0;
+    this.pulse(0, 0, 3, 0.6, 9, 16, 1, 3.6, 1.7, 0.5, 0.1);
+    for (let i = 0; i < 200; i++) {             // thrown forward, past the camera and the ship
+      const a = random() * 2 * PI, r = rnd(0.5, 9), v = rnd(0, 7);
+      this.spark(cos(a) * r, sin(a) * r, rnd(-2, 13), cos(a) * v, sin(a) * v, -rnd(22, 90), rnd(0.35, 1.2), rnd(0.016, 0.036), 2, 0.9, 0, rnd(0, 0.35));
     }
   }
 
@@ -333,7 +468,7 @@ export class Fx {
     const c = cos(s.roll), n = sin(s.roll);
     let side = e.side < 0 ? -1 : 1;
     if (Number.isFinite(e.x) && Number.isFinite(e.y)) { const d = (e.x - s.x) * c + (e.y - s.y) * n; if (d) side = d < 0 ? -1 : 1; }
-    const x = side * 1.62 * c, y = side * 1.62 * n;
+    const x = side * WING * c, y = side * WING * n;
     this.pulse(x, y, 0.9, 0.13, 0.8, 1.2, 1, 3.0, 2.0, 1.1, 0.1);
     for (let i = 0; i < 26; i++) {
       const a = random() * 2 * PI, v = rnd(0.5, 5), out = side * rnd(-1.5, 6);
@@ -343,7 +478,7 @@ export class Fx {
 
   #crash(e, s) {
     const nx = e.nx || 0, ny = e.ny || 0;
-    this.boom = 0; this.u.uFire.value = 0;
+    this.boom = 0; this.u.uBall.value = 0;
     this.pulse(0, 0, 0.4, 0.20, 7, 12, 1, 7.5, 6.3, 5, 0.1);
     this.pulse(0, 0, 0.2, 1.00, 7, 11, 1, 0.9, 0.30, 0.08, 0.1);
     this.pulse(0, 0, 0, 0.95, 0.8, 26, 2, 3.4, 2.3, 1.5, 0.22, { angle: s.roll });
