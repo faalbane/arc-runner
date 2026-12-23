@@ -61,7 +61,8 @@ class Kit {
   // Something burns here.
   fire(x, y, s, size) {
     const { r } = this;
-    for (let i = 0; i < 5; i++) this.light(x + r.range(-1, 1) * size, y + r.range(-0.3, 0.6) * size, s + r.range(-1, 1) * size, size * r.range(0.1, 0.4), size * r.range(0.1, 0.35), size * r.range(0.1, 0.4), [1, r.range(0.25, 0.5), 0.08], r.range(3, 8), { layer: -3 });
+    const top = y < 0 && Math.abs(x) < F + 8 ? (-22 - y) / 1.85 : 1e3;      // no tongue may reach up to where people fly
+    for (let i = 0; i < 4; i++) { const h = Math.min(top, size * r.range(0.9, 2)); if (h > 1) this.light(x + r.range(-0.9, 0.9) * size, y + h * 0.85, s + r.range(-1, 1) * size, size * r.range(0.45, 0.9), h, 0.02, HOT, r.range(3, 5.5), { layer: -3 }); }
     this.shaft(x, y - size * 0.3, s, r.range(-4, 4), size * 5, r.range(-8, 8), size * 0.8, size * 2.2, HOT, 0.35);
   }
 }
@@ -72,7 +73,8 @@ function rails(b, { gain = 6, layer = Y.rib, top = 0, bottom = 0, step = 128 } =
   for (const x of COLUMNS) for (const m of SIDES) {
     b.barS(x, m * 21.7, s0 + 128, 0.32, 128, layer, 12, { t: 0.7 });
     for (let i = 0; i < 4; i++) {
-      const s = s0 + 64 * i, red = ((x - 36) / 72 * 3 + s / 64 * 5 + 700) % 7 === 0;
+      const s = s0 + 64 * i; if (s < 4) continue;
+      const red = ((x - 36) / 72 * 3 + s / 64 * 5 + 700) % 7 === 0;
       b.light(x, m * 20.95, s, 0.17, 0.1, red ? 2.4 : 3.2, red ? RED : b.L, red ? 16 : gain, red ? { layer: -2 } : undefined);
       b.box(x, m * 21.8, s, 0.9, 0.75, 4.2, Y.rib, 10, { t: 0.8 });
     }
@@ -103,7 +105,7 @@ function* wall(b, m, { y0, y1, deck = [20, 34], bays = [24, 32, 42.7, 64], depth
         if (d > 5 && low && r.chance(greeble)) {      // machinery on the ledge that leaves
           const g = Math.min(d - 1, r.range(2, 9)) / 2, gy = r.range(0.2, 0.75) * h;
           b.plain(m * (F + d - g), y + gy, c + r.range(-0.4, 0.4) * hs, g, gy, r.range(0.15, 0.5) * hs, r.pick([Y.greeble, Y.pipes, Y.rib]), 28);
-          if (r.chance(0.5)) b.light(m * (F + d - 0.3), mid + h * 0.45, c, 0.3, 0.25, hs * r.range(0.3, 0.8), lamp, 4);
+          if (r.chance(0.5)) b.light(m * (F + Math.max(d - 0.3, 0.32)), mid + h * 0.45, c, 0.3, 0.25, hs * r.range(0.3, 0.8), lamp, 4);
         }
         if (b.high && low && r.chance(0.3)) b.barS(m * (F + 1.2), mid + r.range(-0.6, 0.6) * h, c, r.range(0.3, 0.9), hs, Y.pipes, 14);
       }
@@ -152,7 +154,7 @@ const SCENES = {
     for (let i = 0; i < 2; i++) {                   // portal frames from wall to wall
       const s = s0 + 64 + i * 128;
       for (const m of SIDES) {
-        b.box(m * (F + 8), 24, s, 8, 100, 9, Y.hazard, 40, { t: [0.75, 0.9], bevel: 1 }); b.light(m * (F + 0.2), 0, s - 9.2, 0.35, 18, 0.2, L, 4);
+        b.box(m * (F + 8), 24, s, 8, 100, 9, Y.hazard, 40, { t: [0.75, 0.9], bevel: 1 }); b.light(m * (F + 0.4), 0, s - 9.2, 0.35, 18, 0.2, L, 4);
         b.box(m * 158, roof - 30, s, 38, 4, 5, Y.greeble, 26, { rot: -m * 0.72, bevel: 0.8 });
       }
       for (const c of LANES) { b.trussX(c, roof - 6, s, 36, 9, 6, 1.2, { t: 0.9 }); b.light(c, roof - 16, s, 11, 0.4, 2.4, L, 8); if ((c / LANE + i) % 2 === 0) b.shaft(c, roof - 17, s, r.range(-6, 6), -170, -30, 8, 32, [0.75, 0.88, 1], 0.05); }
@@ -203,7 +205,7 @@ const SCENES = {
     for (let i = 0; i < 4; i++) {
       const s = s0 + 32 + i * 64;
       for (const c of LANES) {
-        b.arch(c, 24, s, 43, 7, 7, -0.1, PI + 0.2, Y.greeble, 40, { t: [0.8, 1], glow: 1.4 });
+        b.arch(c, 24, s, 43, 7, 7, -0.06, PI + 0.12, Y.greeble, 40, { t: [0.8, 1], glow: 1.4 });
         b.arch(c, 24, s, 34.6, 1.7, 10, 0.02, PI - 0.04, Y.rib, 22, { t: [0.9, 1.1] });
         for (const a of [0.52, 1.05, 2.09, 2.62]) b.light(c + Math.cos(a) * 32.7, 24 + Math.sin(a) * 32.7, s, 0.25, 2.4, 0.5, L, 7, { rot: a });
       }
@@ -293,7 +295,8 @@ const SCENES = {
       for (let i = 0; i < 4; i++) for (const m of SIDES) b.light(c + m * 11, FLOOR, s0 + i * 64 + 32, 6, 0.05, 0.35, [0.05, 0.05, 0.06], 1);
     }
     for (let i = 0; i < 4; i++) for (const x of COLUMNS) for (const m of SIDES) {       // lamps with no rails: thin bars that float
-      const s = s0 + 64 * i, red = ((x - 36) / 72 * 3 + s / 64 * 5 + 700) % 7 === 0;
+      const s = s0 + 64 * i; if (s < 4) continue;
+      const red = ((x - 36) / 72 * 3 + s / 64 * 5 + 700) % 7 === 0;
       b.box(x, m * 21.7, s, 0.45, 0.4, 5, Y.mono, 10, { t: 0.4, glow: 0 }); b.light(x, m * 21.1, s, 0.2, 0.12, 4.4, red ? RED : [1, 1, 1], red ? 9 : 4, red ? { layer: -2 } : undefined);
     }
     if (r.chance(0.45)) {                           // a frame one could pass a town through
@@ -330,7 +333,7 @@ const SCENES = {
       const d = r.chance(0.3) ? 0.4 : r.range(2, 26), low = Math.abs(y) < 45;
       b.box(F + d + 20, y, s, 20, 11.8, 15.6, r.weighted([[Y.panel, 4], [Y.greeble, 5], [Y.windows, 4], [Y.pipes, 1]]), r.pick([46, 70]), { t: [0.55, 1.15], glow: r.chance(0.5) ? 3 : 0.05, bevel: 0.9 });
       if (d > 5 && low) b.box(F + d - 1.5, y + r.range(-7, 7), s + r.range(-8, 8), r.range(1, Math.min(4, d - 2.5)), r.range(1.5, 5), r.range(2, 7), r.pick([Y.greeble, Y.pipes, Y.rib]), 22, { bevel: 0.3 });
-      if (low && r.chance(0.3)) b.light(F + d - 0.2, y + 9, s, 0.25, 0.25, r.range(4, 13), L, r.chance(0.7) ? 5 : 0.4);
+      if (low && r.chance(0.3)) b.light(F + d + 0.1, y + 9, s, 0.25, 0.25, r.range(4, 13), L, r.chance(0.7) ? 5 : 0.4);
     }
     for (const y of [-48, -22, 26, 52]) if (left > 0.15) for (let i = 0; i < 2; i++) if (r.chance(left + 0.3)) b.trussS(F + 5, y, s0 + 64 + i * 128, 64, 2.6, 2.6, 0.5, { t: 0.9 });
     for (let i = 0; i < 3; i++) if (r.chance(left + 0.2)) b.barS(F + r.range(1.5, 4), r.range(-44, 44), s0 + 128, r.range(0.4, 1.4), 128, Y.pipes, 14);

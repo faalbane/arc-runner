@@ -144,6 +144,9 @@ const VERT = /* glsl */`
       else { uv = p.xy; t = vec3(1.,0.,0.); b = vec3(0.,1.,0.); }
     #endif
     vUv = uv/iB.w + vec2(fract(iD.z*7.13), fract(iD.z*3.71));
+    #ifdef SHAPE_BOX
+      if (abs(iA.w + 3.) < .5) vUv = position.xy;      // a flame is cut out of its card
+    #endif
     vN = rot(iQ, n); vT = rot(iQ, t); vB = rot(iQ, b);
     vW = rot(iQ, p) + iA.xyz; vEdge = aEdge*iD.y;
     vC = iC; vD = vec3(iA.w, iD.y, fract(iD.z)); vFar = iD.z >= 1. ? 1500. : uFar;      // seeds from 1 up: the course, built less far ahead than the hall may be
@@ -180,7 +183,12 @@ const FRAG = /* glsl */`
         h = mix(h, .62, smoothstep(200., 900., dist));
         g = mix(vec3(.10,.012,.004), vC.rgb, smoothstep(0., .5, h))*(.25 + 1.2*h*h)*vC.a + vec3(.9,.5,.16)*smoothstep(.6, 1.5, h)*vC.a*.55;
       }
-      else if (vD.x < -2.5) g *= .55 + .45*sin(uTime*(17. + vD.z*9.) + vD.z*40.)*sin(uTime*7.3 + vD.z*90.);
+      else if (vD.x < -2.5) {               // tongues that climb, tear off and cool on the way up
+        vec2 q = vUv; float y = q.y*.5 + .5, k = vD.z*50.; q.x += (vnoise(vec2(k, y*2.2 - uTime*2.1)) - .5)*.9*y;
+        float n = vnoise(vec2(q.x*2.6 + k, y*3. - uTime*3.4))*.62 + vnoise(vec2(q.x*6. - k, y*6.5 - uTime*6.))*.38;
+        float e = (1. - q.x*q.x/mix(.9, .22, y))*smoothstep(0., .10, y)*(1.15 - y) + (n - .56)*1.5; if (e < .04) discard;
+        g = vec3(1.,.34,.05)*smoothstep(.0, .5, e) + vec3(.35,.42,.10)*smoothstep(.35, 1.1, e); g *= vC.a;
+      }
       else if (vD.x < -1.5) g *= .07 + 1.1*uAlarm;
       outColor = vec4(mix(g, arcHaze(-V), min(fog*.72 + smoothstep(.8, 1., dist/vFar), 1.)), 1.);
       return;
