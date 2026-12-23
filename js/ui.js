@@ -44,7 +44,7 @@ const HINTS = {
     mouse: '**Click** or **Space** to fly flat again', keys: '**Space** to fly flat again',
     touch: '**Flip** to fly flat again', pad: '**A** to fly flat again',
   },
-  arc: 'Gaps and near misses fill the arc. **A full arc takes one hit for you**',
+  arc: 'Tight slots and near misses fill the arc. **A full arc takes one hit for you**',
 };
 
 // What there is to be proud of at each milestone. Any other distance just says how far is left.

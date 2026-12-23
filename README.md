@@ -14,9 +14,10 @@ Now get out: 100,000 metres to open space, with the fire right behind you.
 | Flip on edge (90°) | click or Space | Flip button | A |
 | Turn 45° (hold to spin) | Q / E or wheel | turn buttons | bumpers |
 
-The ship is wide and thin. When a gap is too narrow for the wings, turn on edge and slip through.
-Threaded gaps and near misses charge a shield that takes one hit. Pickups and threaded gaps refill the boost,
-and boost is what keeps you ahead of the fire.
+The hall is more than a kilometre wide, and you can fly anywhere in it. Every barrier has several ways through: wide windows are safe,
+tight slots pay, needles pay double. The ship is wide and thin, so when a slot is too narrow for the wings, turn on edge and slip through.
+Threaded slots and near misses charge a shield that takes one hit. Slots and pickups refill the boost, and boost is what keeps you ahead
+of the fire.
 The daily run is the same course for everyone, and a challenge link sends a friend down the course you just flew.
 
 ## Run it
@@ -38,8 +39,8 @@ If the address changes, update `LINKS.site` in `js/config.js`, the `og:image` an
 
 ## Where things are
 
-`SPEC.md` describes the design and how the modules fit together. In short: `course.js` lays a path that can always be
-flown and builds obstacles around it, `sim.js` holds the rules, `world.js`, `scenes.js` and `hull.js` draw the Arc, `cinema.js` plays
+`SPEC.md` describes the design and how the modules fit together. In short: `course.js` lays fifteen lanes side by side, each with a path
+that can always be flown, and builds obstacles around them, `walls.js` gives every wall its ways through, `sim.js` holds the rules, `world.js`, `scenes.js` and `hull.js` draw the Arc, `cinema.js` plays
 the bomb and the escape, `ship.js` and `fx.js` the ship, `post.js` the light, `audio.js` synthesises all sound but the radio voice,
 whose lines are in `radio.js` and `voice/`, `ui.js`, `input.js` and `share.js` do the rest.
 
