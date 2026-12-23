@@ -5,7 +5,7 @@ import { arcMaterial, U, setPalette } from './glsl.js';
 import { Pool, Shafts } from './hull.js';
 import { LAYER } from './textures.js';
 import { Rng } from './rng.js';
-import { SPEED } from './config.js';
+import { SPEED, ESCAPE } from './config.js';
 
 const { sin, cos, min, max, abs, PI, exp, sqrt, atan2, hypot } = Math, TAU = PI * 2;
 const clamp01 = (v) => min(1, max(0, v)), mix = (a, b, t) => a + (b - a) * t;
@@ -397,7 +397,8 @@ export class Cinema {
     this.outside.add(this.arc.object, this.blast.shock); this.object.add(this.outside, this.wreck.object, this.blast.ball); this.show(null);
     // Where the last picture is taken from, in the ring's own space, and how that stands in the sky
     const eye = V(560, -2350, 1080), at = V(120, 40, 0), m = new THREE.Matrix4().lookAt(eye, at, V(-0.42, 0.1, 1).normalize()), w = new THREE.Matrix4().lookAt(V(), V(0.16, 0.03, -1), V(0, 1, 0));
-    this.turn = new THREE.Quaternion().setFromRotationMatrix(w.multiply(m.transpose())); this.eye = eye; this.look = at; this.k2 = V();
+    this.turn = new THREE.Quaternion().setFromRotationMatrix(w.multiply(m.transpose())); this.eye = eye; this.look = at; this.heart = V(); this.near = V();
+    this.blast.shock.position.set(cos(RING.a * RING.h) * RING.r, sin(RING.a * RING.h) * RING.r, 0);                // the reactor, where the fire starts
     this.pos = V(); this.aim = V(); this.up = V(0, 1, 0); this.p = V(); this.q = V(); this.w = V(); this.was = V();
     this.scene = { wind: V(), still: V(), motes: 0, heat: 0, light: (u) => this.light(u) };
     this.air = { k: 0 };                    // how much of the hall's own light is let in
@@ -407,7 +408,7 @@ export class Cinema {
     this.end(); this.active = name; this.t = 0; this.done = new Set(); this.fresh = true;
     this.actor = Object.create(sim); this.actor.scene = this.scene; this.actor.nextGate = null; this.actor.align = 0;
     this.actor.ship = { ...sim.ship, yaw: 0, pitch: 0 };
-    this.show(name); this.base = this.world.base; this.start = null;
+    this.show(name); this.base = this.world.base; this.start = this.shot = this.wasOut = null;
   }
   show(name) { this.object.visible = name !== null; this.reactor.visible = this.beams.mesh.visible = name === 'intro'; this.outside.visible = this.wreck.object.visible = this.blast.ball.visible = name === 'outro'; this.bomb.object.visible = false; }
   // Once, when its moment has come.
@@ -451,7 +452,7 @@ export class Cinema {
     this.cue(0, 'dive'); this.say(0.75, 'drop'); this.cue(1.98, 'release'); this.cue(CUT.bomb, 'fall'); this.cue(CUT.hit, 'impact'); this.cue(CUT.flash + 0.6, 'alarm');
     this.say(CUT.flash + 0.26, 'hit'); this.say(6.3, 'out'); this.cue(CUT.ignite, 'ignite'); this.cue(CUT.launch, 'launch');
     this.at(CUT.launch, 'light', () => this.fx.handle({ type: 'boost', on: true }, this.actor));
-    const shot = t < CUT.fall ? 1 : t < CUT.bomb ? 2 : t < CUT.hit ? 3 : t < CUT.rise ? 4 : 5; if (shot !== this.shot) { this.shot = shot; this.cut = true; this.hall(shot === 5); }                                       // the hall costs nothing until it can be seen
+    const shot = t < CUT.fall ? 1 : t < CUT.bomb ? 2 : t < CUT.hit ? 3 : t < CUT.rise ? 4 : 5; if (shot !== this.shot) { this.shot = shot; this.cut = true; this.hall(shot === 5); }      // the hall costs nothing until it can be seen
 
     // The state of the reactor
     const after = t - CUT.flash, rage = after > 0 ? 1 : 0, pull = clamp01((t - CUT.hit) / (CUT.flash - CUT.hit)), flash = after > 0 ? exp(-after * 5.5) * (this.reduced ? 0.4 : 1) : 0;
@@ -549,10 +550,10 @@ export class Cinema {
   outro(t, dt, camera) {
     const { pos, aim } = this, sc = this.scene, u = this.u, s0 = this.start ??= { x: this.actor.ship.x, y: this.actor.ship.y, z: this.base - this.actor.ship.s, roll: this.actor.ship.roll, speed: this.actor.ship.speed, boost: this.actor.ship.boost, off: camera.position.clone().sub(V(this.actor.ship.x, this.actor.ship.y, this.base - this.actor.ship.s)), fov: camera.fov };
     this.cue(0, 'burst'); this.say(OUT.sun + 0.5, 'clear'); this.cue(OUT.blast, 'finale'); sc.wind.set(0, 0, 0); sc.heat = 0; sc.motes = 0; this.blur = 0;
-    const expo = this.post.final.uniforms.expo, sun = t < OUT.sun ? ease((t - OUT.sun + 0.45) / 0.45) : 0.7 * exp(-(t - OUT.sun) * 6), out = t >= OUT.sun; if (out !== this.was_out) { this.was_out = out; this.cut = true; }
+    const expo = this.post.final.uniforms.expo, sun = t < OUT.sun ? ease((t - OUT.sun + 0.45) / 0.45) : 0.7 * exp(-(t - OUT.sun) * 6), out = t >= OUT.sun; if (out !== this.wasOut) { this.wasOut = out; this.cut = true; }
     this.hall(!out); this.outside.visible = out; this.post.rays.uniforms.knee.value = out ? 2.2 : 0.5;            // only fire throws rays out here
     const after = t - OUT.blast, dim = clamp01((t - OUT.dim) / (OUT.blast - OUT.dim)), flash = after > 0 ? exp(-after * 3.2) : 0;
-    expo.value = (1 + (this.reduced ? 0.4 : 2.4) * sun * sun) * (1 - 0.72 * (after > 0 ? exp(-after * 9) * 0 : dim)) + (this.reduced ? 0.3 : 1.6) * flash;
+    expo.value = (1 + (this.reduced ? 0.4 : 2.4) * sun * sun) * (1 - 0.72 * (after > 0 ? 0 : dim)) + (this.reduced ? 0.3 : 1.6) * flash;
     U.uFire.value = 0.35 * (1 - span(t, 0, 0.8));
     if (!out) {                                 // still the chase camera; the ship runs away from it into the light
       const k = ease(t / OUT.sun), z = s0.z - s0.speed * t - 14 * k; this.place(s0.x, s0.y, z, 0, 0, s0.roll * (1 - k), s0.speed, mix(s0.boost, 1, span(t, 0, 0.3)));
@@ -565,22 +566,22 @@ export class Cinema {
     const to = V(RING.r - 6, 130, 0).lerp(this.look, ease(e * 1.15 - 0.1)), up = V(0, 0.05, 1).lerp(V(-0.42, 0.1, 1), e).normalize();
     // Into the world: the camera stays with the ship, the ring moves
     if (!this.lens) { this.lens = camera; this.far = camera.far; camera.far = 12000; }                          // nothing in the game is as far away as this
-    const Q = this.turn, home = pos.set(0, 0, this.base - 100050 - 0), o = this.outside; o.quaternion.copy(Q); o.position.copy(home).sub(eye.clone().applyQuaternion(Q));
+    const Q = this.turn, home = pos.set(0, 0, this.base - ESCAPE - 50), o = this.outside; o.quaternion.copy(Q); o.position.copy(home).sub(eye.clone().applyQuaternion(Q));
     aim.copy(to).applyQuaternion(Q).add(o.position);
     const rock = after > 0 ? 1.1 * exp(-(((t - OUT.pass) / 0.5) ** 2)) + 0.9 * exp(-after * 3) : 0.02;
     this.frame(camera, pos, aim, mix(58, 46, e), { up: up.applyQuaternion(Q), shake: rock * 0.35 }); camera.updateMatrixWorld();
     if (tall > 0) { camera.rotateX(-0.12 * tall * e); camera.updateMatrixWorld(); }
     // The fire, and the end
-    const heart = this.w.set(cos(RING.a * RING.h) * RING.r, sin(RING.a * RING.h) * RING.r, 0).applyQuaternion(Q).add(o.position);
+    const heart = this.heart.copy(this.blast.shock.position).applyQuaternion(Q).add(o.position);
     S.uFront.value = 0.55 * span(t, OUT.fire - 0.4, OUT.dim) ** 1.2 + 0.001; S.uMouth.value = 0.03 + 0.05 * span(t, 2, OUT.dim); S.uPower.value = after > 0 ? 0 : 1; S.uWave.value = -1e4; S.uFlameC.value.set(0, 0, 0); S.uAirC.value.set(0, 0, 0); S.uAirD.value = 0;
     const gust = t < 3.2 && after < 0, puff = clamp01((t - OUT.sun) / 1.9);                       // fire is spat out behind the ship
     S.uCoreP.value.copy(heart); if (gust) S.uCoreP.value.copy(mouth).applyQuaternion(Q).add(o.position); S.uCoreR.value = 60; S.uGlow.value = 1.6; const pre = span(t, OUT.fire, OUT.dim) * (1 - dim);
-    S.uCoreC.value.set(3.2, mix(1.25, 2.8, flash), mix(0.32, 2.6, flash)).multiplyScalar(after > 0 ? 5 * exp(-after * 0.5) + 150 * flash + 1.2   : gust ? 0.16 * (1 - puff) : 2.2 * pre);
-    S.uTear.value = max(0, after) * 1.0; u.uAge.value = after; u.uAtBall.value.copy(heart); u.uSize.value = 90 + 1180 * (1 - exp(-max(0, after) * 0.55)) + 14 * min(60, max(0, after)); u.uSpread.value = 60 + 2300 * max(0, after);
+    S.uCoreC.value.set(3.2, mix(1.25, 2.8, flash), mix(0.32, 2.6, flash)).multiplyScalar(after > 0 ? 5 * exp(-after * 0.5) + 150 * flash + 1.2 : gust ? 0.16 * (1 - puff) : 2.2 * pre);
+    S.uTear.value = max(0, after); u.uAge.value = after; u.uAtBall.value.copy(heart); u.uSize.value = 90 + 1180 * (1 - exp(-max(0, after) * 0.55)) + 14 * min(60, max(0, after)); u.uSpread.value = 60 + 2300 * max(0, after);
     if (gust) { u.uAge.value = 1.7 + puff * 4; u.uAtBall.value.copy(V(RING.r, -10 - 46 * ease(puff), 0).applyQuaternion(Q).add(o.position)); u.uSize.value = 24 + 50 * (1 - (1 - puff) ** 3); }
-    this.blast.ball.visible = after > 0 || gust; this.blast.shock.position.set(cos(RING.a * RING.h) * RING.r, sin(RING.a * RING.h) * RING.r, 0); this.blast.shock.visible = after > 0 && after < 6;
+    this.blast.ball.visible = after > 0 || gust; this.blast.shock.visible = after > 0 && after < 6;
     this.fly(t, camera, tall, rock); this.drift(t, after, camera, heart);
-    this.post.aim = { at: t < 2.2 ? this.k2.copy(S.uCoreP.value) : heart, blur: after > 0 ? 0.5 * flash * (this.reduced ? 0.2 : 1) : 0.12 * (1 - e) };
+    this.post.aim = { at: t < 2.2 ? this.near.copy(S.uCoreP.value) : heart, blur: after > 0 ? 0.5 * flash * (this.reduced ? 0.2 : 1) : 0.12 * (1 - e) };
     return true;
   }
   // The ship in the picture: towards us at first, then rocked by the shock, then away into the light.
@@ -610,6 +611,6 @@ export class Cinema {
     const zero = this.p.set(0, 0, 0); for (const n of ['uFogA', 'uFogB', 'uLamp']) u[n].value.copy(zero); u.uFogC.value.set(0.0010, 0.0016, 0.0032); u.uHull.value.set(0.30, 0.31, 0.33);
     u.uAmbT.value.set(0.010, 0.015, 0.028); u.uAmbB.value.set(0.020, 0.040, 0.075); u.uHead.value = 0; u.uBend.value.set(0, 0); u.uSpace.value = 1; u.uCore.value = 40;
     // The blast is a second sun
-    const w = S.uCoreC.value, a = this.t - OUT.blast; if (a > 0) { const h = this.q.copy(S.uCoreP.value).sub(this.actor.ship.p ?? this.pos).normalize(); u.uBoom.value.set(this.pos.x + h.x * 60, this.pos.y + h.y * 60, this.pos.z + h.z * 60, min(20, 3 + w.x * 0.08)); } else u.uBoom.value.w = 0;
+    const w = S.uCoreC.value, a = this.t - OUT.blast; if (a > 0) { const h = this.q.copy(S.uCoreP.value).sub(this.pos).normalize(); u.uBoom.value.set(this.pos.x + h.x * 60, this.pos.y + h.y * 60, this.pos.z + h.z * 60, min(20, 3 + w.x * 0.08)); } else u.uBoom.value.w = 0;
   }
 }
