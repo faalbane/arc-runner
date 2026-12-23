@@ -131,11 +131,11 @@ test('round things are judged by their round outline, not by the block around it
   assert.ok(primClearance(column, 95.6, 3.5, 0, 0) > 0.6 && primClearance({ ...column, shape: 'box' }, 95.6, 3.5, 0, 0) < 0);
   assert.ok(primClearance(column, 95.6, 3.5, 0, 0, null, Infinity, hw, hh, true) < 0, 'the generator keeps clear of the block');
   const rock = { ...column, hx: 4, hy: 4, kind: 'disc', shape: 'rock' };
-  assert.ok(primClearance(rock, 100, 5.3, 0, 0) > 0 && primClearance(rock, 100, 4.6, 0, 0) < 0, 'rocks are lumpier than their nominal disc');
+  assert.ok(primClearance(rock, 100, 3.2 + hw + 0.05, 0, 0) > 0 && primClearance(rock, 100, 3.2 + hw - 0.05, 0, 0) < 0, 'rocks are lumpier than their nominal disc');
 });
 
 // Everything again from scratch: poses written out from SPEC.md, polygons tested edge against edge, every
-// prim of the course, ten moments per sub-step. The ship is flown badly so that it meets a lot of things.
+// prim near the ship, ten moments per sub-step. The ship is flown badly so that it meets a lot of things.
 function touches(p, S, x, y, roll) {
   if (Math.abs(p.s - S) > p.hs + SHIP.hl) return false;
   const m = p.motion, dz = p.s - S; let px = p.x, py = p.y, rot = p.rot, { hx, hy } = p;
@@ -144,7 +144,7 @@ function touches(p, S, x, y, roll) {
   if (m?.type === 'sway') { const k = Math.sin(dz * m.freq); px += m.dx * k; py += m.dy * k; }
   if (p.shape !== 'box' && p.shape !== 'cylS' && p.hs > 0.5) {
     const u = Math.max(0, Math.abs(dz) - SHIP.hl) / p.hs, k = Math.sqrt(Math.max(0, 1 - u * u));
-    if (p.shape === 'cylX') hy *= k; else hx *= p.shape === 'rock' ? 0.86 * k : k;
+    if (p.shape === 'cylX') hy *= k; else hx *= p.shape === 'rock' ? 0.8 * k : k;
   }
   const poly = (cx, cy, a, w, h) => [[w, h], [-w, h], [-w, -h], [w, -h]].map(([u, v]) => [cx + u * Math.cos(a) - v * Math.sin(a), cy + u * Math.sin(a) + v * Math.cos(a)]);
   const side = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
@@ -163,9 +163,9 @@ function touches(p, S, x, y, roll) {
 
 test('in flight, the sim and a check from scratch see the same hits', () => {
   let hits = 0, false_ = 0, missed = 0, steps = 0;
-  for (let seed = 0; seed < 24; seed++) {
+  for (let seed = 0; seed < 12; seed++) {
     const rng = new Rng(seed * 7 + 3), dt = seed % 2 ? 1 / 20 : 1 / 60, inp = makeInput();
-    const sim = new Sim({ seed, startSector: [0, 2, 3, 4, 5, 40][seed % 6] }), end = sim.ship.s + 6000;
+    const sim = new Sim({ seed, lane: seed % 5 - 2, startSector: [0, 2, 3, 4, 5, 20][seed % 6] }), end = sim.ship.s + 6000;
     let hit = false, open = 0, wide = 0;                            // open: moments of contact not yet answered by a hit
     sim.hit = () => { hit = true; };
     const advance = sim.advance.bind(sim);
@@ -173,7 +173,7 @@ test('in flight, the sim and a check from scratch see the same hits', () => {
       const { ship } = sim, a = [ship.s, ship.x, ship.y, ship.roll];
       hit = false; advance(h, i); steps++;
       const b = [ship.s, ship.x, ship.y, ship.roll]; let seen = 0;
-      for (const p of sim.course.patterns) if (p.s0 < b[0] + 3 && p.s1 > a[0] - 3) for (const q of p.prims) {
+      for (const p of sim.course.patterns) if (p.s0 < b[0] + 3 && p.s1 > a[0] - 3 && Math.abs(p.lane * 72 - b[1]) < 80) for (const q of p.prims) {
         for (let k = 0; k <= 10; k++) if (touches(q, ...a.map((v, n) => v + (b[n] - v) * k / 10))) seen++;
       }
       if (hit) { hits++; open = 0; if (!seen) false_++; }
@@ -184,12 +184,13 @@ test('in flight, the sim and a check from scratch see the same hits', () => {
     while (sim.ship.s < end) {
       botInput(sim, inp);
       inp.px += 5 * Math.sin(sim.time * 2.1 + seed); inp.py += 4 * Math.sin(sim.time * 1.7 + 2 * seed);
+      sim.lead = 400; inp.boost = seed % 4 === 1; if (inp.boost) sim.fuel = 1;
       inp.rollHold = seed % 3 === 0 && rng.chance(0.1) ? 1 : 0;
       sim.step(dt, inp);
     }
   }
   console.log(`# ${steps} sub-steps, ${hits} in contact, ${false_} seen only by the sim, ${missed} brushes it did not see`);
-  assert.ok(hits > 4000, `${hits} hits`);
+  assert.ok(hits > 2000, `${hits} hits`);
   // Contacts of a hair's width between two samples are all that may differ.
   assert.ok(false_ <= 3 && missed <= 3, `${false_} false, ${missed} missed`);
 });

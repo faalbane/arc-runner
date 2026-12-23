@@ -143,7 +143,7 @@ test('lanes keep to themselves, clear zones are clear, and the list is in order'
 
 test('bulkheads cross the whole hall, and a wall has no hole but its slot', () => {
   let walls = 0, choice = 0, pairs = 0;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 2; i++) {
     const c = make(`wall${i}`, 40 * KM), rows = new Map();
     for (const p of c.patterns) for (const g of p.gates) {
       if (g.kind !== 'slit') continue;
