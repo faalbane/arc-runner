@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Arc Runner</title>
-<meta name="description" content="Fly through a derelict ship the size of a world. Turn on your wingtip, thread the gaps, get as far as you can. Free, in your browser.">
+<meta name="description" content="You dropped a bomb in the reactor of a ship the size of a world. Now get out: 100,000 metres at full speed, on your wingtip, with the fire behind you. Free, in your browser.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#05090d">
 <meta name="color-scheme" content="dark">
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Arc Runner">
 <meta property="og:title" content="Arc Runner">
-<meta property="og:description" content="Fly through a derelict ship the size of a world. How far can you get?">
+<meta property="og:description" content="You dropped the bomb. Now get out: 100,000 metres to open space, with the fire behind you.">
 <meta property="og:image" content="https://faalbane.github.io/arc-runner/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -22,7 +22,7 @@
 <meta name="twitter:site" content="@faalbane">
 <meta name="twitter:creator" content="@faalbane">
 <meta name="twitter:title" content="Arc Runner">
-<meta name="twitter:description" content="Fly through a derelict ship the size of a world. How far can you get?">
+<meta name="twitter:description" content="You dropped the bomb. Now get out: 100,000 metres to open space, with the fire behind you.">
 <meta name="twitter:image" content="https://faalbane.github.io/arc-runner/og.jpg">
 <meta name="twitter:image:alt" content="The ship banking past a planet, seen through the broken hull of the Arc">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -71,7 +71,7 @@
     <div class="top-right">
       <button class="quiet" data-act="mute" aria-pressed="false"><svg class="icon"><use href="#i-sound"/></svg><span>Sound on</span></button>
     </div>
-    <p class="dare" id="dare" hidden>Someone flew <b id="dare-dist"></b> on this course. Beat it.</p>
+    <p class="dare" id="dare" hidden><span id="dare-a"></span> <b id="dare-dist"></b> <span id="dare-b"></span></p>
     <h1 class="brand">
       <span class="sr">Arc Runner</span>
       <svg class="wm wm-wide" viewBox="0 -104 1324 108" aria-hidden="true" focusable="false">
@@ -101,6 +101,7 @@
         <use href="#sweep-tall" class="sweep" stroke="url(#glow-tall)" stroke-width="2.8"/>
       </svg>
     </h1>
+    <p class="story"><span class="nb">You dropped the bomb. Now get out:</span> <span class="nb">100,000 metres to open space.</span></p>
     <p class="status"><span>Loading</span> <span id="load-pct" class="num"></span></p>
     <div class="actions">
       <button class="btn primary" id="b-dare" data-act="challenge" hidden><span>Take the challenge</span><kbd>Space</kbd></button>
@@ -109,6 +110,7 @@
       <dl class="bests">
         <div id="best-box" hidden><dt>Your best</dt><dd id="t-best" class="num"></dd></div>
         <div id="today-box" hidden><dt>Best today</dt><dd id="t-today" class="num"></dd></div>
+        <div id="fast-box" hidden><dt>Fastest escape</dt><dd id="t-fast" class="num"></dd></div>
       </dl>
     </div>
     <footer class="foot">
@@ -120,18 +122,27 @@
     </footer>
   </section>
 
-  <section class="screen" id="s-scene" data-on="intro outro" aria-label="Scene"></section>
+  <!-- The two scenes that are not flown. Any key, click or tap skips them; the button is there to say so. -->
+  <section class="screen" id="s-scene" data-on="intro outro" aria-label="Scene">
+    <button class="quiet skip" data-act="skip"><span>Skip</span></button>
+  </section>
 
   <section class="screen" id="s-play" data-on="play" aria-label="Flight">
+    <!-- Moved by input.js. The ring is the pointer and also the tank; the dot is where the ship is going. -->
+    <div class="aim" id="aim" aria-hidden="true">
+      <i class="ring"><svg viewBox="-16 -16 32 32" focusable="false"><circle class="r-back" r="11"/><circle class="r-track" r="11"/><circle class="r-fuel" id="r-fuel" r="11" pathLength="1" transform="rotate(-90)"/></svg></i>
+      <i class="dot"></i>
+    </div>
     <div class="meter" aria-hidden="true">
       <div class="dist"><span class="digits" id="digits"></span><span class="unit">m</span></div>
-      <div class="run-line" id="run-line"><i></i></div>
+      <!-- The whole escape as a line, with a tick at the best distance so far. The ring at its end is the way out. -->
+      <div class="way" id="way"><i class="gone" id="way-gone"></i><i class="tick" id="way-best" hidden></i><i class="end"></i></div>
       <div class="sub"><span id="h-sector"></span><span class="speed"><span id="h-speed" class="num">0</span> km/h</span></div>
     </div>
     <button class="round" id="b-pause" data-act="pause" aria-label="Pause"><svg class="icon"><use href="#i-pause"/></svg></button>
     <div class="arc-gauge" id="gauge" aria-hidden="true">
       <div class="fit" id="fit"><i class="mark l"></i><i class="mark r"></i><i class="bar" id="fit-bar"></i></div>
-      <svg viewBox="0 0 360 60" focusable="false">
+      <svg viewBox="0 0 360 66" focusable="false">
         <path class="g-back" d="M10 12A496.7 496.7 0 0 0 350 12"/>
         <path class="g-track" d="M10 12A496.7 496.7 0 0 0 350 12"/>
         <path class="g-tick" d="M10 7v10M350 7v10"/>
@@ -139,15 +150,24 @@
         <path class="g-fill" id="g-right" pathLength="1" d="M180 42A496.7 496.7 0 0 0 350 12"/>
         <path class="g-shield-glow" d="M8 21A505.7 505.7 0 0 0 352 21"/>
         <path class="g-shield" d="M8 21A505.7 505.7 0 0 0 352 21"/>
+        <path class="f-back" d="M32 35.5A514 514 0 0 0 328 35.5"/>
+        <path class="f-track" d="M32 35.5A514 514 0 0 0 328 35.5"/>
+        <path class="f-fill" id="f-left" pathLength="1" d="M180 57.3A514 514 0 0 1 32 35.5"/>
+        <path class="f-fill" id="f-right" pathLength="1" d="M180 57.3A514 514 0 0 0 328 35.5"/>
       </svg>
       <div class="toasts" id="toasts"></div>
+      <p class="fire" id="fire"><span>Fire</span> <span id="fire-m" class="num"></span></p>
     </div>
+    <div class="mile" id="mile" aria-hidden="true"><b id="mile-a"></b><span id="mile-b"></span></div>
     <p class="hint" id="hint"></p>
     <div class="card" id="card"><h2 id="card-title"></h2><p id="card-line"></p></div>
     <div id="touch">
       <button class="pad-btn turn-l" data-turn="1" aria-label="Turn left"><svg><use href="#i-left"/></svg></button>
       <button class="pad-btn turn-r" data-turn="-1" aria-label="Turn right"><svg><use href="#i-right"/></svg></button>
       <button class="pad-btn flip" data-flip aria-label="Flip: fly on edge">Flip</button>
+      <button class="pad-btn boost" data-boost aria-label="Boost: hold it down">
+        <svg class="tank" viewBox="-60 -60 120 120" focusable="false"><circle class="b-track" r="55"/><circle class="b-fuel" id="b-fuel" r="55" pathLength="1" transform="rotate(-90)"/></svg><span>Boost</span>
+      </button>
     </div>
   </section>
 
@@ -161,18 +181,19 @@
       <button class="quiet" data-act="mute" aria-pressed="false"><svg class="icon"><use href="#i-sound"/></svg><span>Sound on</span></button>
       <button class="quiet" data-act="home"><span>Title screen</span></button>
     </div>
-    <ul class="legend" data-legend></ul>
+    <ul class="legend" data-legend="all"></ul>
   </section>
 
   <section class="screen" id="s-over" data-on="over" aria-label="Result">
     <div class="over-main">
       <p class="where"><span id="o-mode"></span><span id="o-sector"></span></p>
-      <p class="score"><span id="o-dist"></span><span class="unit">m</span></p>
+      <p class="score" id="o-score"><span id="o-dist"></span><span class="unit">m</span></p>
       <p class="verdict" id="o-verdict"></p>
     </div>
     <div class="track" id="track" aria-hidden="true">
       <svg id="track-svg" focusable="false"><path class="t-base"/><path class="t-ticks"/><path class="t-run" pathLength="1"/><path class="t-marks"/></svg>
       <span id="track-label"></span>
+      <span id="track-end">Open space</span>
     </div>
     <dl class="stats">
       <div><dt>Gaps threaded</dt><dd id="o-threads" class="num"></dd></div>
@@ -192,6 +213,9 @@
       <p class="coffee">Arc Runner is free. Coffee keeps it flying. <a data-link="coffee" target="_blank" rel="noopener">Buy me a coffee</a></p>
     </footer>
   </section>
+
+  <!-- Radio lines, in every screen where someone may be talking. -->
+  <p class="caption" id="caption"><span class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="caption-text"></span></p>
 
   <dialog id="picture" aria-labelledby="pic-help">
     <img id="pic-img" alt="Your result as a picture">
