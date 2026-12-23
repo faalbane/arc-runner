@@ -1,5 +1,5 @@
 // The ship: hull geometry, paint, engines, wingtip ribbons, charge arcs and shield.
-// Everything is built in code at load. Object space: +x right wing, +y up, nose towards -z, metres.
+// Everything is built in code at load. Object space: +x right wing, +y up, nose towards -z. One unit is SCALE metres.
 import * as THREE from '../vendor/three.module.min.js';
 import { arcMaterial, U as SHARED } from './glsl.js';
 import { Rng } from './rng.js';
@@ -10,6 +10,7 @@ const clamp01 = (v) => min(1, max(0, v));
 const ease = (dt, tau) => 1 - exp(-dt / tau);   // share of the way to go this frame, whatever the frame rate
 
 // ---------------------------------------------------------------- layout
+export const SCALE = 0.83;                          // drawn a little larger than the collision box in config.js
 // The bow: one long scimitar blade per side that carries the leading edge. It is the shape people remember,
 // and the charge arcs crawl along it, so the shader needs the same curve (see BOW_GLSL).
 const BOW = [[0.08, -1.60], [0.90, -1.22], [1.42, -0.24], [1.61, 1.04]];
@@ -486,7 +487,7 @@ const HULL_VERT = /* glsl */`
 const HULL_FRAG = /* glsl */`
   in vec3 vP, vNo, vN, vW; in vec4 vCol, vMat; flat in float vSeed;
   uniform sampler2D uPaint;
-  uniform float uT, uThrust, uCharge, uShield, uPhase, uBreak;
+  uniform float uT, uThrust, uCough, uCharge, uShield, uPhase, uBreak;
   // Soft light from a small lamp fixed to the ship (object space).
   float near(vec3 c, vec3 n, float k){ vec3 l = c - vP; float d2 = dot(l,l); return max(dot(n,l)/sqrt(d2) + .15, 0.)/(d2*k + .06); }
   float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
@@ -518,13 +519,19 @@ const HULL_FRAG = /* glsl */`
     vec3 blue = vec3(.30,.58,1.);
     float live = uBreak >= 0. ? 0. : 1.;
     c += alb*ao*blue*live*(near(vec3(${NACELLE_X.toFixed(2)},0.,2.25), nm, 9.)*.22*uThrust + near(vec3(${TIP.x.toFixed(2)},0.,2.0), nm, 40.)*.05);
+    c += alb*ao*vec3(1.,.62,.36)*live*uBoost*(1. - uCough)*near(vec3(${NACELLE_X.toFixed(2)},0.,2.6), nm, 4.)*.5;
+    // The fire behind: it licks at everything that faces it.
+    if (uFire > .001) {
+      float lick = .62 + .38*n2(vP.xz*vec2(1.7, 1.1) + vec2(0., uT*7.)), f = uFire*uFire*(3. - 2.*uFire);
+      c += (alb*(1. - .6*metal) + .04)*ao*vec3(3.4,1.15,.24)*f*lick*(max(N.z*.85 + .15, 0.) + .30*max(-N.y, 0.));
+    }
     float glim = uCharge*(.45 + .55*hash11(floor(uT*19.) + floor(m.z*3.))) + uShield*1.3;
     c += alb*blue*live*glim*.55*smoothstep(.35, 1.5, m.x)*ao;
 
     if (heat > .25 && heat < .75) {             // nozzle throat: white-hot deep inside, red at the lip
       float deep = smoothstep(${(NOZZLE_Z - 0.01).toFixed(2)}, 1.66, vP.z), wob = .85 + .15*n2(vec2(vP.x*30., uT*24.));
       vec3 hot = mix(vec3(1.5,.42,.10), vec3(4.6,5.4,7.0), smoothstep(.1, .8, deep));
-      c += hot*(.05 + .95*smoothstep(0., .85, deep))*mix(.45, 1.15, uThrust)*wob*live;
+      c += hot*(.05 + .95*smoothstep(0., .85, deep))*(mix(.45, 1.15, uThrust) + .9*uBoost)*(1. - .8*uCough)*wob*live;
     }
     else if (heat > .1 && heat < .25) c += vec3(2.6,1.05,.42)*mix(.4, 1.1, uThrust)*live;
     if (heat > .75) c += vec3(1.5,2.9,4.6)*(m.x > 1.58 ? 1.6 : .7 + .8*uShield)*live;
@@ -562,34 +569,44 @@ function plumeGeometry() {
   return g;
 }
 const PLUME_VERT = /* glsl */`
-  in vec4 aTube; uniform float uThrust, uT;
-  out vec3 vN, vW; out float vT, vS;
+  in vec4 aTube; uniform float uThrust, uT, uCough;
+  out vec3 vN, vW; out float vT, vS, vL; flat out vec3 vAxis;
   void main(){
-    float t = aTube.z, a = aTube.x, L = mix(.9, 2.9, uThrust);
+    float hot = uBoost*uBoost*(3. - 2.*uBoost), wave = hash11(floor(uT*37.) + aTube.w*3.);
+    float t = aTube.z, a = aTube.x, L = (mix(.9, 2.9, uThrust) + hot*(4.6 + .7*wave))*(1. - .85*uCough*step(.35, wave));
     vec2 e = vec2(cos(a), sin(a));
     float sw = 1. - .30*t - .52*t*t, puff = 1. + .10*sin(min(t*L*5., 9.) + 1.2)*(1.-t);
+    sw = mix(sw, (1. + 1.1*sqrt(t)*(1. - t))*(1. - .75*t*t), hot); vL = L;
     vec2 half_ = vec2(.165, .088)*sw*puff;
     half_ = mix(half_, vec2(length(half_)*.55), t*.6);
     vec3 p = vec3(e*half_, ${(NOZZLE_Z - 0.16).toFixed(2)} + t*L);
     p.x += ${NACELLE_X.toFixed(2)}*aTube.w;
-    vT = t; vS = aTube.w;
+    vT = t; vS = aTube.w; vAxis = normalize(mat3(modelMatrix)*vec3(0.,0.,1.));
     vN = mat3(modelMatrix)*normalize(vec3(e/half_, .0));
     vec4 w = modelMatrix*vec4(p, 1.); vW = w.xyz;
     gl_Position = projectionMatrix*viewMatrix*vec4(arcBend(w.xyz), 1.);
   }`;
 const PLUME_FRAG = /* glsl */`
-  in vec3 vN, vW; in float vT, vS; uniform float uThrust, uT, uGlow;
+  in vec3 vN, vW; in float vT, vS, vL; flat in vec3 vAxis; uniform float uThrust, uT, uGlow, uCough;
   float n1(float x){ float i = floor(x), f = fract(x); f = f*f*(3.-2.*f); return mix(hash11(i), hash11(i+1.), f); }
   void main(){
     vec3 V = normalize(cameraPosition - vW);
     float k = abs(dot(normalize(vN), V)), thick = pow(k, 1.6);
-    float L = mix(.9, 2.9, uThrust), z = vT*L;
+    float z = vT*vL, hot = uBoost*uBoost*(3. - 2.*uBoost);
     float flick = .78 + .30*n1(z*3. - uT*46. + vS*9.) + .14*n1(uT*31. + vS*4.);
     float cells = 1. + .55*pow(max(.5 + .5*cos(z*9.5), 0.), 6.)*smoothstep(1., .1, vT);     // standing shock cells
     float fall = pow(max(1. - vT, 0.), 1.7);
     vec3 fringe = vec3(.05,.20,.85), core = vec3(1.5,2.1,3.0);
     vec3 c = mix(fringe, core, smoothstep(.55, 1., k)*fall)*thick*fall*flick*cells;
-    outColor = vec4(c*uGlow*mix(.55, 1.25, uThrust), 0.);
+    if (hot > .001) {                          // lit: white at the throat, then gold, then a ragged red-orange tail
+      float lick = n1(z*1.7 - uT*38. + vS*5.)*.6 + n1(z*4.1 - uT*61.)*.4, tail = pow(max(1. - vT, 0.), .85);
+      float cone = pow(max(.5 + .5*cos(z*5.2 - .5), 0.), 9.)*smoothstep(.75, .05, vT);
+      vec3 burn = mix(vec3(2.6,.62,.12), vec3(3.6,2.3,1.15), smoothstep(.75, .15, vT)); burn = mix(burn, vec3(3.6,4.2,5.6), smoothstep(.32, .0, vT));
+      vec3 P = V - vAxis*dot(V, vAxis); float across = max(length(P), .3); k = abs(dot(normalize(vN), P/across)); thick = k*k/across;    // looking along the flame there is more of it
+      vec3 b = burn*(thick*.62 + .05)*tail*(.45 + .8*lick) + vec3(2.6,3.2,4.6)*cone*pow(k, 3.);
+      c = mix(c, b, hot);
+    }
+    outColor = vec4(c*uGlow*mix(.55, 1.25, uThrust)*(1. - .7*uCough), 0.);
   }`;
 
 // ---------------------------------------------------------------- ribbons
@@ -622,11 +639,11 @@ const RIBBON_VERT = /* glsl */`
     vLayer = aStrip.z; vSide = aStrip.w; vGain = a.w*smoothstep(.8, 4.5, d);
     if (vLayer < .5) {                                         // the bright thread faces the camera, never thinner than a pixel
       vec3 s = cross(T, v/d); s /= max(length(s), .05);
-      float w = max(mix(.030, .012, vAge), d/projectionMatrix[1][1]*.0011);
+      float w = max(mix(.026, .011, vAge)*(1. + .8*uBoost), d/projectionMatrix[1][1]*.0011);
       p += s*w*(aStrip.w*2. - 1.)*2.2;
     } else {                                                   // the veil lies in the wing plane, so it shows the twist
       vec3 in_ = normalize(uTrail[far + i].xyz - a.xyz);
-      p += in_*aStrip.w*mix(.12, .62, sqrt(vAge));
+      p += in_*aStrip.w*mix(.10, .52, sqrt(vAge));
     }
     gl_Position = projectionMatrix*viewMatrix*vec4(arcBend(p), 1.);
   }`;
@@ -727,10 +744,10 @@ const GLOW = { transparent: true, depthWrite: false, blending: THREE.CustomBlend
 
 export class ShipView {
   constructor() {
-    this.trailLength = 10;                      // metres of ribbon behind the tips; raise it for a wide camera
+    this.trailLength = 10;                      // metres of ribbon behind the tips; raise it for a wide camera. Boost adds to it
     const u = this.u = {
       uT: { value: 0 }, uThrust: { value: 0 }, uCharge: { value: 0 }, uShield: { value: 0 }, uPhase: { value: 0 },
-      uBreak: { value: -1 }, uKick: { value: new THREE.Vector3() }, uGlow: { value: 1 }, uFilm: { value: 0 }, uGrow: { value: 1 },
+      uBreak: { value: -1 }, uKick: { value: new THREE.Vector3() }, uGlow: { value: 1 }, uFilm: { value: 0 }, uGrow: { value: 1 }, uCough: { value: 0 },
       uTrail: { value: new Float32Array(TRAIL_N * 8) }, uFrac: { value: 0 }, uPaint: { value: paintTexture() },
     };
     const mesh = (geo, vertex, fragment, opts, order) => {
@@ -740,7 +757,7 @@ export class ShipView {
     };
     this.object = new THREE.Group();
     this.body = new THREE.Group();              // carries position and attitude
-    this.body.rotation.order = 'YXZ';
+    this.body.rotation.order = 'YXZ'; this.body.scale.setScalar(SCALE);
     this.hull = mesh(makeHullGeometry(), HULL_VERT, HULL_FRAG, { side: THREE.DoubleSide }, 0);
     this.plume = mesh(plumeGeometry(), PLUME_VERT, PLUME_FRAG, GLOW, 12);
     this.arcs = mesh(arcsGeometry(), ARCS_VERT, ARCS_FRAG, GLOW, 13);
@@ -760,7 +777,7 @@ export class ShipView {
     this.fresh = true; this.clock = this.clock ?? 0;
     const u = this.u;
     u.uBreak.value = -1; u.uKick.value.set(0, 0, 0); u.uGlow.value = 1;
-    u.uPhase.value = u.uShield.value = u.uFilm.value = u.uCharge.value = 0;
+    u.uPhase.value = u.uShield.value = u.uFilm.value = u.uCharge.value = u.uCough.value = 0; this.dry = false;
     this.plume.visible = this.arcs.visible = true; this.film.visible = false;
     this.energy = 0;
   }
@@ -785,14 +802,16 @@ export class ShipView {
     const broken = u.uBreak.value >= 0;
     if (broken) u.uBreak.value += dt;
 
-    // Attitude: roll is the rule of the game, yaw and pitch only lean the nose into the move.
-    const speed = max(s.speed, 1), lean = ease(dt, 0.09);
-    if (!broken) {
+    // Attitude: roll is the rule of the game, yaw and pitch only lean the nose into the move. A scene sets all three.
+    const speed = max(s.speed, 1), lean = ease(dt, 0.09), free = s.pitch !== undefined;
+    if (free !== this.free) { this.free = free; this.fresh = true; }
+    if (free) { p.yaw = s.yaw; p.pitch = s.pitch; p.roll = s.roll; }
+    else if (!broken) {
       p.yaw += (max(-0.24, min(0.24, -s.vx / speed * 0.62)) - p.yaw) * lean;
       p.pitch += (max(-0.20, min(0.20, s.vy / speed * 0.55)) - p.pitch) * lean;
       p.roll = s.roll + (s.bank || 0);
     }
-    if (this.fresh) p.yaw = p.pitch = 0;
+    if (this.fresh && !free) p.yaw = p.pitch = 0;
     p.x = s.x; p.y = s.y; p.s = s.s;
     const z = -(p.s - U.uBase.value);
     this.body.position.set(p.x, p.y, z);
@@ -800,6 +819,8 @@ export class ShipView {
 
     const speed01 = clamp01((speed - 60) / 140);
     u.uThrust.value += (0.25 + 0.75 * speed01 - u.uThrust.value) * (this.fresh ? 1 : ease(dt, 0.25));
+    if (sim.dry && !this.dry) u.uCough.value = 1;              // the tank ran dry: the engines choke before they settle
+    this.dry = sim.dry; u.uCough.value = sim.dry ? max(0, u.uCough.value - dt / 0.9) : u.uCough.value * exp(-dt * 12);
     u.uCharge.value += (clamp01(sim.arc) - u.uCharge.value) * ease(dt, 0.12);
     u.uShield.value += ((sim.shield ? 1 : 0) - u.uShield.value) * ease(dt, sim.shield ? 0.10 : 0.04);
     u.uFilm.value = u.uShield.value; u.uGrow.value = mix(1.5, 1, u.uShield.value);
@@ -818,18 +839,18 @@ export class ShipView {
   #write(i, t, k) {
     const H = this.hist, p = this.pose, q = this.prev, o = i * HIST;
     this.euler.set(mix(q.pitch, p.pitch, k), mix(q.yaw, p.yaw, k), mix(q.roll, p.roll, k), 'YXZ');
-    this.vec.set(TIP.x, 0, 0).applyEuler(this.euler);
+    this.vec.set(TIP.x * SCALE, 0, 0).applyEuler(this.euler);
     H[o] = t; H[o + 1] = mix(q.x, p.x, k); H[o + 2] = mix(q.y, p.y, k); H[o + 3] = mix(q.s, p.s, k);
     H[o + 4] = this.vec.x; H[o + 5] = this.vec.y; H[o + 6] = this.vec.z; H[o + 7] = mix(q.gain, p.gain, k);
-    this.vec.set(0, 0, TIP.z).applyEuler(this.euler);            // where the emitters sit aft of the centre
+    this.vec.set(0, 0, TIP.z * SCALE).applyEuler(this.euler);            // where the emitters sit aft of the centre
     H[o + 8] = this.vec.x; H[o + 9] = this.vec.y;
   }
 
   // Record tip positions on a fixed time grid (so the frame rate does not show) and lay the ribbon out behind the ship.
   #trail(dt, s, z, speed) {
     const H = this.hist, p = this.pose, q = this.prev, step = TRAIL_LIFE / (TRAIL_N - 2), W = HIST, now = this.clock;
-    const roll = abs(s.rollVel || 0) / 5.6, push = hypot(s.vx, s.vy) / 45;
-    this.energy += (clamp01(0.16 + roll * 0.9 + push * 0.45) - this.energy) * ease(dt, 0.05);
+    const roll = abs(s.rollVel || 0) / 5.6, push = hypot(s.vx, s.vy) / 45, boost = s.boost || 0, length = this.trailLength + 26 * boost;
+    this.energy += (clamp01(0.16 + roll * 0.9 + push * 0.45 + boost * 0.8) - this.energy) * ease(dt, 0.05);
     p.gain = this.energy;
     q.roll += Math.round((p.roll - q.roll) / (2 * PI)) * 2 * PI;   // the sim may wrap its angle; the ribbon must not
     if (this.fresh) { Object.assign(q, p); for (let i = 0; i < TRAIL_N; i++) this.#write(i, now - max(0, i - 1) * step, 1); this.grid = now; }
@@ -842,7 +863,15 @@ export class ShipView {
     this.u.uFrac.value = (now - this.grid) / step;
 
     // Lay it out. Averaging a few neighbours rounds off the corner where a snap roll starts or stops.
-    const T = this.u.uTrail.value, squeeze = min(1, this.trailLength / (speed * TRAIL_LIFE)), aft = TIP.z;
+    const T = this.u.uTrail.value, squeeze = min(1, length / (speed * TRAIL_LIFE)), aft = TIP.z * SCALE;
+    if (this.free) {                            // in a scene the ship points anywhere: straight threads off the tips
+      this.euler.set(p.pitch, p.yaw, p.roll, 'YXZ');
+      for (let i = 0; i < TRAIL_N; i++) for (let tip = 0; tip < 2; tip++) {
+        const d = (tip * TRAIL_N + i) * 4; this.vec.set((tip ? -TIP.x : TIP.x) * SCALE, 0, aft + max(0, i - 1 + this.u.uFrac.value) * step * speed * squeeze).applyEuler(this.euler);
+        T[d] = p.x + this.vec.x; T[d + 1] = p.y + this.vec.y; T[d + 2] = z + this.vec.z; T[d + 3] = p.gain;
+      }
+      Object.assign(q, p); return;
+    }
     for (let i = 0; i < TRAIL_N; i++) {
       const r = min(i, 4, TRAIL_N - 1 - i), f = 1 / (2 * r + 1), o = i * W;
       let ax = 0, ay = 0, bx = 0, by = 0, bz = 0;
