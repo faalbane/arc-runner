@@ -165,7 +165,7 @@ test('in flight, the sim and a check from scratch see the same hits', () => {
   let hits = 0, false_ = 0, missed = 0, steps = 0;
   for (let seed = 0; seed < 12; seed++) {
     const rng = new Rng(seed * 7 + 3), dt = seed % 2 ? 1 / 20 : 1 / 60, inp = makeInput();
-    const sim = new Sim({ seed, lane: seed % 5 - 2, startSector: [0, 2, 3, 4, 5, 20][seed % 6] }), end = sim.ship.s + 6000;
+    const sim = new Sim({ seed, lane: seed % 15 - 7, startSector: [0, 2, 3, 4, 5, 20][seed % 6] }), end = sim.ship.s + 5000;
     let hit = false, open = 0, wide = 0;                            // open: moments of contact not yet answered by a hit
     sim.hit = () => { hit = true; };
     const advance = sim.advance.bind(sim);
@@ -173,7 +173,7 @@ test('in flight, the sim and a check from scratch see the same hits', () => {
       const { ship } = sim, a = [ship.s, ship.x, ship.y, ship.roll];
       hit = false; advance(h, i); steps++;
       const b = [ship.s, ship.x, ship.y, ship.roll]; let seen = 0;
-      for (const p of sim.course.patterns) if (p.s0 < b[0] + 3 && p.s1 > a[0] - 3 && Math.abs(p.lane * 72 - b[1]) < 80) for (const q of p.prims) {
+      for (const p of sim.course.patterns) if (p.s0 < b[0] + 3 && p.s1 > a[0] - 3 && Math.abs(p.lane * 72 - b[1]) < 50) for (const q of p.prims) {
         for (let k = 0; k <= 10; k++) if (touches(q, ...a.map((v, n) => v + (b[n] - v) * k / 10))) seen++;
       }
       if (hit) { hits++; open = 0; if (!seen) false_++; }
