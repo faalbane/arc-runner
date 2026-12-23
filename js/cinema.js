@@ -368,7 +368,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rgb = (r, g, b, k
 // The intro, in seconds
 const CUT = { fall: 1.5, bomb: 2.75, hit: 3.7, flash: 3.92, rise: 5.05, ignite: 7.05, launch: 7.22, end: 8.3 };
 // The outro: out into the sun, the long way back, the fire arrives, and it goes
-const OUT = { sun: 1.25, fire: 2.5, dim: 5.35, blast: 5.62, pass: 7.1, end: 10 };
+const OUT = { sun: 1.25, fire: 2.5, dim: 5.35, blast: 5.62, pass: 6.62, end: 10 };
 const V0 = SPEED.start;
 
 export class Cinema {
@@ -440,7 +440,7 @@ export class Cinema {
   intro(t, dt, camera) {
     const u = this.u, Z = SHAFT.z, sc = this.scene, core = SHAFT.core, bomb = this.bomb.object, { pos, aim } = this;
     this.cue(0, 'dive'); this.say(0.75, 'drop'); this.cue(1.98, 'release'); this.cue(CUT.bomb, 'fall'); this.cue(CUT.hit, 'impact'); this.cue(CUT.flash + 0.6, 'alarm');
-    this.say(CUT.flash + 0.42, 'hit'); this.say(6.3, 'out'); this.cue(CUT.ignite, 'ignite'); this.cue(CUT.launch, 'launch');
+    this.say(CUT.flash + 0.26, 'hit'); this.say(6.3, 'out'); this.cue(CUT.ignite, 'ignite'); this.cue(CUT.launch, 'launch');
     this.at(CUT.launch, 'light', () => this.fx.handle({ type: 'boost', on: true }, this.actor));
     const shot = t < CUT.fall ? 1 : t < CUT.bomb ? 2 : t < CUT.hit ? 3 : t < CUT.rise ? 4 : 5; if (shot !== this.shot) { this.shot = shot; this.cut = true; }
 
@@ -450,7 +450,7 @@ export class Cinema {
     u.uStar.value = after > 0 ? 34 + 70 * (1 - exp(-after * 3)) : 34 * (1 - 0.86 * pull * pull); u.uHot.value = after > 0 ? 1 + 12 * flash : (1 - 0.6 * pull) + 6 * pull ** 8;
     S.uCoreR.value = max(20, u.uStar.value * 0.9);
     const hum = 1 + 0.05 * sin(t * 9), cc = S.uCoreC.value;
-    if (after > 0) cc.set(3.4, mix(0.95, 3.0, flash), mix(0.16, 2.7, flash)).multiplyScalar(0.62 + 24 * flash); else cc.set(1.0, 1.9, 2.9).multiplyScalar(1.9 * hum * (1 - 0.93 * pull * pull));
+    if (after > 0) cc.set(3.4, mix(0.74, 2.9, flash * flash), mix(0.12, 2.6, flash * flash)).multiplyScalar(0.62 + 24 * flash); else cc.set(1.0, 1.9, 2.9).multiplyScalar(1.9 * hum * (1 - 0.93 * pull * pull));
     S.uWave.value = after > 0 ? core + after * 640 : -1e4; S.uTear.value = max(0, after) * 1.2;
     S.uAirC.value.set(mix(0.006, 0.05, rage), mix(0.013, 0.012, rage), mix(0.022, 0.008, rage)); S.uAirD.value = 0.0011; S.uGlow.value = 1.15;
     const level = after > 0 ? track([[CUT.flash, core - 90], [CUT.rise, -330], [6.2, -175], [7.05, -66], [7.35, -30], [7.7, -21], [CUT.end, -19]], t) : -900;
@@ -499,12 +499,12 @@ export class Cinema {
     const speed = t < CUT.launch ? 30 : V0; this.place(a[0], a[1], a[2], pitch * (1 - span(t, 7, 7.3)), yaw * (1 - span(t, 7, 7.3)), bank, speed, max(0, flare));
     // Round it in one move
     const k = span(t, 7.45, T - 0.12), az = track([[CUT.rise - 0.4, 3.9], [CUT.rise, 3.75], [5.9, 2.55], [6.7, 0.62], [7.3, 0.06], [7.6, 0]], t), el = track([[CUT.rise, 0.52], [5.7, 0.30], [6.35, 0.40], [6.9, 0.20], [7.5, 0.18]], t);
-    const kick = t > CUT.launch ? 7.5 * (t - CUT.launch) * exp(-(t - CUT.launch) * 3.4) * 2.7 : 0, d = track([[CUT.rise, 9.5], [6.0, 8.2], [6.8, 9.6], [7.4, 10]], t) + kick;
+    const kick = t > CUT.launch ? 7.5 * (t - CUT.launch) * exp(-(t - CUT.launch) * 3.4) * 2.7 * (1 - span(t, 7.7, T - 0.04)) : 0, d = track([[CUT.rise, 9.5], [6.0, 8.2], [6.8, 9.6], [7.4, 10]], t) + kick;
     const tall = max(0, 1 - camera.aspect / 1.2), wideness = 1 + 0.35 * tall;
     const back = 9.8 - 0.9 * min(1, (V0 - 60) / 140) + tall * 1.6, up = 1.8 + tall * 0.8;        // placeCamera() in main.js
     const ox = sin(az) * cos(el) * d * wideness, oy = sin(el) * d * wideness, oz = cos(az) * cos(el) * d * wideness;
     pos.set(a[0] + mix(ox, 0, k), a[1] + mix(oy, up, k), a[2] + mix(oz, back + kick, k)); const f = span(t, 6.1, 7.3);
-    aim.set(a[0], a[1] + mix(0.1, 0.35, f), a[2] - 60 * f * f);
+    aim.set(a[0], a[1] + mix(0.1, 0.35, f), a[2] - 60 * f * f); if (tall > 0) aim.lerp(this.p.set(a[0], a[1], a[2]), min(1, 1.6 * tall) * (1 - span(t, 6.7, 7.4)));      // a narrow picture stays with the ship
     const chase = max(66, 2 * Math.atan(Math.tan(28 * PI / 180) / camera.aspect) * 180 / PI), fov = track([[CUT.rise, 54], [6.2, 50], [7.1, 60], [7.6, 74], [T, 66]], t);
     const rumble = 0.06 + 0.10 * span(t, 6.4, 7.2) + 0.35 * exp(-(((t - CUT.launch - 0.08) / 0.16) ** 2)), kf = span(t, 6.9, T - 0.1);
     this.frame(camera, pos, aim, fov, { shake: rumble * (1 - span(t, T - 0.5, T - 0.05)) });
@@ -551,12 +551,12 @@ export class Cinema {
       this.frame(camera, pos, aim, 60, { shake: 0.12 * (1 - k) }); camera.fov = mix(s0.fov, max(s0.fov, camera.fov), k); this.post.aim = { at: this.w.copy(aim), blur: 0.8 }; return true;
     }
     // The long way back: every second puts several times the distance between us and the door
-    const e = track([[OUT.sun, 0], [2.0, 0.17], [3.4, 0.78], [4.6, 0.97], [6.5, 1]], t), mouth = this.p.set(RING.r, 0, 0), far = this.q.copy(this.eye).sub(mouth), len = far.length();
+    const tall = max(0, 1 - camera.aspect), e = track([[OUT.sun, 0], [2.0, 0.17], [3.4, 0.78], [4.6, 0.97], [6.5, 1]], t), mouth = this.p.set(RING.r, 0, 0), far = this.q.copy(this.eye).multiplyScalar(1 + 0.75 * tall).sub(mouth), len = far.length();
     const late = max(0, t - 4.6), dir = this.w.set(0.10, -1, 0.42).normalize().lerp(far.normalize(), ease(e * 1.1)).normalize(), eye = V().copy(mouth).addScaledVector(dir, 92 * (len / 92) ** e * (1 + 0.012 * late / (1 + 0.02 * late)));
     const to = V(RING.r - 6, 130, 0).lerp(this.look, ease(e * 1.15 - 0.1)), up = V(0, 0.05, 1).lerp(V(-0.42, 0.1, 1), e).normalize();
     // Into the world: the camera stays with the ship, the ring moves
     const Q = this.turn, home = pos.set(0, 0, this.base - 100050 - 0), o = this.outside; o.quaternion.copy(Q); o.position.copy(home).sub(eye.clone().applyQuaternion(Q));
-    aim.copy(to).applyQuaternion(Q).add(o.position); const tall = max(0, 1 - camera.aspect);
+    aim.copy(to).applyQuaternion(Q).add(o.position);
     const rock = after > 0 ? 1.1 * exp(-(((t - OUT.pass) / 0.5) ** 2)) + 0.9 * exp(-after * 3) : 0.02;
     this.frame(camera, pos, aim, mix(58, 46, e), { up: up.applyQuaternion(Q), shake: rock * 0.35 }); camera.updateMatrixWorld();
     if (tall > 0) { camera.rotateX(-0.12 * tall * e); camera.updateMatrixWorld(); }
@@ -566,7 +566,7 @@ export class Cinema {
     const gust = t < 3.2 && after < 0, puff = clamp01((t - OUT.sun) / 1.9);                       // fire is spat out behind the ship
     S.uCoreP.value.copy(heart); if (gust) S.uCoreP.value.copy(mouth).applyQuaternion(Q).add(o.position); S.uCoreR.value = 60; S.uGlow.value = 1.6; const pre = span(t, OUT.fire, OUT.dim) * (1 - dim);
     S.uCoreC.value.set(3.2, mix(1.25, 2.8, flash), mix(0.32, 2.6, flash)).multiplyScalar(after > 0 ? 5 * exp(-after * 0.5) + 150 * flash + 1.2   : gust ? 0.16 * (1 - puff) : 2.2 * pre);
-    S.uTear.value = max(0, after) * 1.0; u.uAge.value = after; u.uAtBall.value.copy(heart); u.uSize.value = 90 + 1180 * (1 - exp(-max(0, after) * 0.55)) + 14 * max(0, after); u.uSpread.value = 60 + 1650 * max(0, after);
+    S.uTear.value = max(0, after) * 1.0; u.uAge.value = after; u.uAtBall.value.copy(heart); u.uSize.value = 90 + 1180 * (1 - exp(-max(0, after) * 0.55)) + 14 * max(0, after); u.uSpread.value = 60 + 2300 * max(0, after);
     if (gust) { u.uAge.value = 1.7 + puff * 4; u.uAtBall.value.copy(V(RING.r, -10 - 46 * ease(puff), 0).applyQuaternion(Q).add(o.position)); u.uSize.value = 24 + 50 * (1 - (1 - puff) ** 3); }
     this.blast.ball.visible = after > 0 || gust; this.blast.shock.position.set(cos(RING.a * RING.h) * RING.r, sin(RING.a * RING.h) * RING.r, 0); this.blast.shock.visible = after > 0 && after < 6;
     this.fly(t, camera, tall, rock); this.drift(t, after, camera, heart);

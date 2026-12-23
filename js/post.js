@@ -39,7 +39,7 @@ export class Post {
     // Rays: march towards the light, collecting what is bright. Dark hulls in front cut shafts into it.
     this.rays = pass('uniform sampler2D t; uniform vec2 c; uniform float knee;', `
       void main(){ vec2 d = (c - vUv)*.72/22.; vec2 p = vUv + d*fract(52.98*fract(dot(gl_FragCoord.xy, vec2(.0671,.00584)))); vec3 a = vec3(0.); float w = 1.;
-        for (int i = 0; i < 22; i++) { vec3 s = texture(t, p).rgb; a += min(max(s - knee, 0.), 3.)*w; w *= .93; p += d; }
+        for (int i = 0; i < 22; i++) { vec3 s = texture(t, p).rgb, k = knee > 1. ? knee*s/max(max(s.r, max(s.g, s.b)), .001) : vec3(knee); a += min(max(s - k, 0.), 3.)*w; w *= .93; p += d; }
         o = vec4(a/22., 1.); }`, { t: t(), c: v2(), knee: { value: 0.5 } });
 
     this.final = pass('uniform sampler2D t, b, r; uniform vec2 c, ship, res; uniform float time, speed, bloom, rays, flash, fade, dead, aspect, expo, boost, fire; uniform vec3 tint;', `
