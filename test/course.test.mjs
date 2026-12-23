@@ -427,12 +427,15 @@ test('the way out: the last stretch is open', () => {
   for (let lap = 0; lap < 4; lap++) assert.equal(new Set([0, 1, 2, 3, 4, 5].map((n) => sectorInfo(lap * 6 + n).def.id)).size, 6);
   assert.ok(sectorInfo(LAST - 1).def.id !== 'breach' && sectorInfo(LAST - 2).def.id !== 'breach');
   for (let i = 0; i < 3; i++) {
-    const c = new Course(`out${i}`, { startSector: LAST - 1 });
+    const c = new Course(`out${i}`, { startSector: LAST - 1 }), at = {};
     c.extend(ESCAPE + 5 * KM); c.extend(ESCAPE + 9 * KM);
     let last = 0;
     for (const p of c.patterns) for (const q of p.prims) last = Math.max(last, q.s + q.hs);
     assert.ok(last <= ESCAPE - OUT + 0.1 && last > ESCAPE - OUT - 700, `the last thing in the way is at ${last}`);
-    for (const k of ALL) { const p = c.pathAt(ESCAPE + 1000, {}, k); assert.ok(Math.abs(p.x - k * LANE) < HALF); }
+    for (const k of ALL) {
+      c.pathAt(ESCAPE - 900, at, k); assert.ok(Math.abs(at.x - k * LANE) < 1e-9 && at.y === 0 && Math.abs(Math.sin(at.roll)) < 1e-9, 'out in the middle, wings level');
+      const line = inLane(c, k).filter((p) => p.type === 'sprint'); assert.ok(line.length === 1 && line[0].cells.length >= 7 && line[0].cells.every((e) => e.s > ESCAPE - OUT && e.s < ESCAPE - 700), 'one more boost');
+    }
   }
 });
 
@@ -461,8 +464,8 @@ test('what a course is made of', () => {
     rows += at.size;
   }
   const km = N * 50 * ALL.length;
-  for (const t of PATTERN_TYPES) console.log(`# ${t.padEnd(10)} ${(10 * count[t] / km).toFixed(2)} per 10 km of a lane, ${(prims[t] / count[t]).toFixed(0)} prims`);
+  for (const t of PATTERN_TYPES) if (count[t]) console.log(`# ${t.padEnd(10)} ${(10 * count[t] / km).toFixed(2)} per 10 km of a lane, ${(prims[t] / count[t]).toFixed(0)} prims`);
   console.log(`# gates ${(rows / km).toFixed(2)} per km; slots level ${rolls[0]}, slanted ${rolls[45]}, upright ${rolls[90]}`);
-  for (const t of PATTERN_TYPES) assert.ok(count[t] > 0.015 * km && (t === 'arcade' || edge[t] > 0 && mid[t] > 0), `${t} is rare: ${count[t]}`);
+  for (const t of PATTERN_TYPES) if (t !== 'sprint') assert.ok(count[t] > 0.015 * km && (t === 'arcade' || edge[t] > 0 && mid[t] > 0), `${t} is rare: ${count[t]}`);
   assert.ok(rows / km > 1.2 && rolls[45] + rolls[90] > slots * 0.6);
 });

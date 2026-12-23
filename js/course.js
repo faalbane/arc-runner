@@ -882,6 +882,15 @@ function debris(b) {
   if (b.treat(0.5) && rows.length > 2) b.cellRun(rng.pick(rows.slice(1)).s + gap * 0.5);
 }
 
+// The last stretch, with the way out ahead: nothing in the way, a line of pickups for one more boost, and level wings.
+function sprint(b) {
+  const from = ESCAPE - RUN_OUT, at = from + b.m(2);
+  b.lean = -b.x;
+  b.turn(0, at, Math.max(b.s0, from));
+  b.path.add([{ s: at, x: 0, y: 0 }, { s: at + 8 * b.pitch, x: 0, y: 0 }]);
+  b.cellRun(at + 8 * b.pitch, 9);
+}
+
 // `need`: the least time, in seconds, a pattern must have to run. `loose`: a field of things, with room for one more.
 const PATTERNS = {
   blocks: { make: blocks, need: 2, loose: true }, pillars: { make: pillars, need: 2, loose: true }, beams: { make: beams, need: 2, loose: true },
@@ -889,7 +898,7 @@ const PATTERNS = {
   rotor: { make: rotor, need: 0.7 }, iris: { make: iris, need: 0.15 }, pistons: { make: pistons, need: 2.2 },
   lasers: { make: lasers, need: 2, loose: true }, debris: { make: debris, need: 2, loose: true }, monoliths: { make: monoliths, need: 2.4, loose: true },
 };
-export const PATTERN_TYPES = [...Object.keys(PATTERNS), 'bulkhead', 'arcade'];
+export const PATTERN_TYPES = [...Object.keys(PATTERNS), 'bulkhead', 'arcade', 'sprint'];
 
 // The first half minute teaches, in every lane: dodge, then a wall with a wide window and a level slot, then one that
 // wants a turn, then weave and a first taste of the light. Lanes start with different things, so that the choice shows at once.
@@ -911,7 +920,7 @@ class Lane {
     this.roll = 0;                        // golden roll at the end of what exists
     this.slotRot = UP;                    // roll of the last slot
     this.end = course.start + RUN_IN;     // everything before this is final
-    this.count = 0; this.blocked = false; this.recent = []; this.opened = -1;
+    this.count = 0; this.blocked = false; this.recent = []; this.opened = -1; this.out = false;
     // Where along the course each line through the lane was last closed, on a grid of 3 by 3.5 m.
     this.cols = Math.floor((this.R - this.L) / 3); this.closed = new Float64Array(this.cols * 9).fill(course.start);
   }
@@ -1076,11 +1085,12 @@ export class Course {
     let type;
     if (lesson) type = LESSONS[Math.abs(lane.k) % 3][lane.count - (bulk ? 0 : 2)] ?? null, type = room < 2.6 ? null : type;
     else type = this.choose(rng, lane, n, def, lap, room);
-    if (type === null && !bulk) { lane.end = n >= LAST ? Infinity : base + SECTOR_LEN; lane.blocked = false; return; }
-    type ??= 'bulkhead';
+    if (type === null && !bulk && (n < LAST || lane.out)) { lane.end = n >= LAST ? Infinity : base + SECTOR_LEN; lane.blocked = false; return; }
+    type ??= bulk ? 'bulkhead' : 'sprint';
+    if (type === 'sprint') lane.out = true;
 
     const b = new Builder(lane, type, rng, s0, lo, type === 'bulkhead' ? end : hi, { easy: !lesson || type === 'bulkhead' ? 0 : lane.count === 0 ? 2 : 1, bulk: type === 'bulkhead' ? bulk : null });
-    (type === 'bulkhead' ? bulkhead : PATTERNS[type].make)(b);
+    (type === 'bulkhead' ? bulkhead : type === 'sprint' ? sprint : PATTERNS[type].make)(b);
     if (PATTERNS[type]?.loose && b.easy < 2) b.stop();
     if (n > 0 && s0 === base) b.welcome();
     const made = b.finish();
