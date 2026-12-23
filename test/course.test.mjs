@@ -389,9 +389,9 @@ test('columns stand between the bays and along the walls, in step', () => {
     const c = make(`arcade${i}`, 40 * KM);
     for (const x of [-WALL_X, -BAY / 2, BAY / 2, WALL_X]) {
       const own = c.patterns.filter((p) => arcade(p) && Math.abs(p.lane * LANE - x) < 5), at = own.flatMap((p) => p.prims).filter((q) => Math.abs(q.y) < 1 && q.hy > 50);
-      assert.ok(at.length > 60 && at.every((q) => Math.abs(q.x - x) < 5));
+      assert.ok(at.length > 40 && at.every((q) => Math.abs(q.x - x) < 5));
       if (Math.abs(x) === WALL_X) assert.ok(at.every((q) => Math.abs(q.x) - q.hx < BOUNDS.x - 0.8 && q.hy > BOUNDS.y + 5), 'whoever hugs the wall meets them');
-      for (let k = 1; k < at.length; k++) if (Math.floor(at[k].s / SECTOR_LEN) === Math.floor(at[k - 1].s / SECTOR_LEN) && sectorInfo(Math.floor(at[k].s / SECTOR_LEN)).def.id !== 'breach') { const t = (at[k].s - at[k - 1].s) / speedAt(at[k].s); assert.ok(t > 0.7 && t < 1.4, `${t} s apart`); }
+      for (let k = 1; k < at.length; k++) if (Math.floor(at[k].s / SECTOR_LEN) === Math.floor(at[k - 1].s / SECTOR_LEN) && sectorInfo(Math.floor(at[k].s / SECTOR_LEN)).def.id !== 'breach') { const t = (at[k].s - at[k - 1].s) / speedAt(at[k].s); assert.ok(t > 1 && t < 1.9, `${t} s apart`); }
       // No opening stands behind one.
       for (const p of c.patterns) for (const g of p.gates) for (const q of at) if (Math.abs(q.s - g.s) < q.hs + 40) assert.ok(Math.abs(g.x - q.x) - q.hx - Math.abs(Math.sin(g.rot)) * g.halfGap - (g.kind === 'gap' ? 0 : Math.abs(Math.cos(g.rot)) * g.halfLen) > 0.3, `${p.type}: ${g.kind} at ${g.x.toFixed(1)}, ${g.s.toFixed(0)}`);
     }

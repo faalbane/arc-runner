@@ -46,13 +46,14 @@ const LOOKS = {
 };
 
 // Pattern weights per sector. `open` is the pattern a sector introduces itself with, in the middle lane, on the first lap.
+// `rots`: the angles its slots stand at. `soft`: the easy ways through its walls.
 const MIX = {
-  heart:   { open: 'lasers',    w: { lasers: 3.5, iris: 2.5, corkscrew: 1.5, rotor: 1.5 },    rots: [0, UP, Q, -Q] },
-  foundry: { open: 'rotor',     w: { rotor: 2.5, pistons: 3, slit: 2, blocks: 1.5 },          rots: [0, UP, UP, Q, -Q] },
-  spine:   { open: 'knife',     w: { slit: 2.5, pillars: 2.5, knife: 2.5, beams: 2 },         rots: [0, UP] },
-  archive: { open: 'monoliths', w: { monoliths: 3.5, corkscrew: 2, slit: 2, beams: 1.5 },     rots: [0, UP, UP, Q, -Q] },
-  intake:  { open: 'blocks',    w: { blocks: 3, pillars: 2.5, beams: 2, slit: 2.5, iris: 1 }, rots: [0, UP, Q, -Q] },
-  breach:  { open: 'debris',    w: { debris: 3.5, slit: 3, knife: 1.5 },                      rots: [Q, -Q, Q, -Q, UP] },
+  heart:   { open: 'lasers',    w: { lasers: 3.5, iris: 2.5, corkscrew: 1.5, rotor: 1.5 },    rots: [0, UP, Q, -Q],       soft: { window: 5, open: 1, low: 1, hang: 1, broken: 0.6 } },
+  foundry: { open: 'rotor',     w: { rotor: 2.5, pistons: 3, slit: 2, blocks: 1.5 },          rots: [0, UP, UP, Q, -Q],   soft: { window: 4, low: 2, hang: 2, broken: 1, open: 0.5 } },
+  spine:   { open: 'knife',     w: { slit: 2.5, pillars: 2.5, knife: 2.5, beams: 2 },         rots: [0, UP],              soft: { window: 5, open: 1.6, low: 1, hang: 1, broken: 0.6 } },
+  archive: { open: 'monoliths', w: { monoliths: 3.5, corkscrew: 2, slit: 2, beams: 1.5 },     rots: [0, UP, UP, Q, -Q],   soft: { window: 4, open: 2, low: 2, hang: 0.6, broken: 0.4 } },
+  intake:  { open: 'blocks',    w: { blocks: 3, pillars: 2.5, beams: 2, slit: 2.5, iris: 1 }, rots: [0, UP, Q, -Q],       soft: { window: 4, low: 1.6, hang: 1.2, broken: 1.5, open: 0.8 } },
+  breach:  { open: 'debris',    w: { debris: 3.5, slit: 3, knife: 1.5 },                      rots: [Q, -Q, Q, -Q, UP],   soft: { broken: 5, window: 2, low: 1.4, hang: 1.2, open: 1 } },
 };
 
 // ---------------------------------------------------------------------------------------- golden path
@@ -142,7 +143,7 @@ class Builder {
     this.edge = lane.edge;                           // openings keep this far from its borders
     this.info = sectorInfo(this.course.sectorAt(s0));
     this.looks = LOOKS[this.info.def.id];
-    this.rots = MIX[this.info.def.id].rots;
+    this.rots = MIX[this.info.def.id].rots; this.soft = Object.entries(MIX[this.info.def.id].soft);
     this.prims = []; this.gates = []; this.cells = [];
     this.dropped = 0;                                // structural pieces lost to the margin (should stay 0)
     this.blocked = false;                            // ends with something that hid the view
@@ -998,13 +999,13 @@ export class Course {
     return [Math.max(base + CLEAR_AFTER, this.start + RUN_IN), n === LAST ? ESCAPE - RUN_OUT : base + SECTOR_LEN - CLEAR_BEFORE];
   }
 
-  // Where the columns of an arcade stand in sector n: in step, about a second apart. In the open hull some are gone.
+  // Where the columns of an arcade stand in sector n: in step, a good second apart. In the open hull some are gone.
   stations(a, n) {
     const key = `${a.k}/${n}`; let list = this.rows.get(key);
     if (list) return list;
     this.rows.set(key, list = []);
     const [lo, hi] = this.room(n), v = speedAt(n * SECTOR_LEN + 2000), rng = new Rng(hashSeed(`${this.seed}/arcade/${key}`)), gone = sectorInfo(n).def.id === 'breach' ? 0.25 : 0;
-    const count = Math.max(1, Math.round((hi - lo - 2 * PIER) / (v * (a.outer ? 0.9 : 1)))), step = (hi - lo - 2 * PIER - 1) / count, from = rng.range(0, 0.5);
+    const count = Math.max(1, Math.round((hi - lo - 2 * PIER) / (v * (a.outer ? 1.5 : 1.25)))), step = (hi - lo - 2 * PIER - 1) / count, from = rng.range(0, 0.5);
     for (let i = 0; i < count; i++) if (!rng.chance(gone)) list.push(lo + PIER + 0.5 + (i + from) * step);
     return list;
   }

@@ -18,10 +18,8 @@ const LEAST = 5.8;                         // half the width of the narrowest co
 
 // ------------------------------------------------------------------------------------ what a wall offers
 
-const EASY = { window: 5, broken: 1.4, low: 1.3, hang: 1.1, open: 0.8 };
-const easy = (kind) => kind in EASY;
-
-// How large each kind of opening is. `u`, `v`: half sizes along the slot and across it.
+// How large each kind of opening is. `u`, `v`: half sizes along the slot and across it. The easy ways, which pay nothing:
+// a window, a wall with a ragged hole, a low one to fly over, one that hangs from above, or no wall at all.
 export function opening(b, kind, rot = 0) {
   const { rng, d } = b, r = (lo, hi) => lerp(lo, hi, rng.next()), about = r(0.94, 1.1), slant = Math.abs(Math.sin(2 * rot)) > 0.1;
   switch (kind) {
@@ -42,14 +40,14 @@ export function offer(b, { turn = false, ways = 0 } = {}) {
   const rots = (turn ? [UP, Q, -Q] : [...new Set(b.rots)]).map((r) => ({ r, k: rng.next() + (Math.abs(rollDiff(r, lane.slotRot)) < 0.1 ? 0.6 : 0) })).sort((p, q) => p.k - q.k).map((e) => e.r);
   let i = 0;
   const slot = () => opening(b, rng.chance(lerp(0.08, 0.26, d)) && !list.some((o) => o.worth > 1) ? 'needle' : 'slit', rots[i++ % rots.length]);
-  const soft = () => opening(b, rng.weighted(Object.entries(EASY)));
+  const soft = () => opening(b, rng.weighted(b.soft));
   const calm = !turn && rng.chance(lerp(0.95, 0.6, d));
   if (calm) list.push(soft());
   // Never more than half of them, or there would be nothing to choose.
   while (list.length < n) list.push(!turn && 2 * list.filter((o) => !o.worth).length < n && rng.chance(lerp(0.4, 0.15, d)) ? soft() : slot());
   // The golden path is not always the easy way.
   const roomy = (o) => o.kind !== 'needle' || o.v > SHIP.hh + b.margin + 0.03;
-  const mine = list.filter(roomy).map((o) => [o, easy(o.kind) ? 0.35 : 1]);
+  const mine = list.filter(roomy).map((o) => [o, o.worth ? 1 : 0.35]);
   if (mine.length === 0) { mine.push([opening(b, 'slit', rots[0]), 1]); list[0] = mine[0][0]; }
   const gold = rng.weighted(mine);
   if (gold.worth) lane.slotRot = gold.rot;

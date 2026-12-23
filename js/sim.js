@@ -21,8 +21,8 @@ const NO_INPUT = { mode: 'stick', px: 0, py: 0, ax: 0, ay: 0, rollHold: 0, tapL:
 const MILES = [10000, 25000, 50000, 75000, 90000, 98800];
 const CATCH = { early: 0.95, late: 0.5, reach: 2.2, pull: 16, roll: 0.42 };       // aim assist, see guide()
 const NEAR = LANE / 2 + WHOOSH.near + 2;   // a lane keeps to itself: whoever is further from its middle meets nothing of it
-const ASIDE = 34;                       // metres to either side in which an opening has to do with the ship
-const LINE = 0.5;                       // seconds along its present course at which the ship is held against an opening
+const ASIDE = 34;                       // metres to either side in which an opening of a bulkhead has to do with the ship
+const LINE = 0.6;                       // seconds: how far its present course is followed to tell where the ship is going
 const DEARER = 0.5;                     // each shield takes this much more charge than the one before
 const GRACE = { out: 0.3, look: 0.6, most: 2.6 };   // seconds, see immunity()
 
@@ -408,18 +408,21 @@ export class Sim {
     ship.speed *= k; ship.vx *= k; ship.vy *= k; ship.rollVel *= k; ship.bank *= k;
   }
 
-  // Of the openings at the next distance, the one most in line with where the ship is flying. A turned wing
-  // speaks for the slots at that angle, and the present choice is not dropped for a hair's breadth.
+  // The next wall is the one in the lane the ship will be in when it gets there. Of its openings the next gate is the
+  // one most in line with where the ship is flying. A turned wing speaks for the slots at that angle, and the present
+  // choice is not dropped for a hair's breadth.
   findGate() {
     const { ship } = this;
     let best = null, off = 0;
     for (const p of this.course.patterns) {
       if (best !== null && p.s0 > best.s) break;
-      if (Math.abs(p.lane * LANE - ship.x) > LANE / 2 + ASIDE) continue;
+      const side = Math.abs(p.lane * LANE - ship.x);
+      if (side > LANE + ASIDE) continue;
       for (const g of p.gates) {
         if (g.s <= ship.s || (best !== null && g.s > best.s + 0.01)) continue;
-        const t = Math.min(LINE, (g.s - ship.s) / ship.speed), dx = ship.x + ship.vx * t - g.x, dy = ship.y + ship.vy * t - g.y;
-        if (Math.abs(ship.x - g.x) > ASIDE) continue;
+        const t = Math.min(LINE, (g.s - ship.s) / ship.speed), x = ship.x + ship.vx * t, dx = x - g.x, dy = ship.y + ship.vy * t - g.y;
+        // A bulkhead stands in all lanes at once, so there the slot across the border counts as well.
+        if (p.type === 'bulkhead' ? Math.abs(dx) > ASIDE : Math.abs(clamp(x, -BOUNDS.x, BOUNDS.x) - p.lane * LANE) > LANE / 2 + 1) continue;
         const c = Math.cos(g.rot), n = Math.sin(g.rot), out = (d, half) => Math.max(0, Math.abs(d) - half);
         const o = Math.hypot(out(dx * c + dy * n, g.halfLen - SHIP.hw), g.worth ? dy * c - dx * n : out(dy * c - dx * n, g.halfGap - SHIP.hw))
           + (g.worth ? 2.5 * Math.abs(rollDiff(ship.rollTo, g.rot)) : 1.5) - (g === this.nextGate ? 1 : 0);

@@ -408,8 +408,25 @@ test('the next gate is one that has to do with the ship', () => {
   assert.equal(at(LANE - 8).s, 1300);
   assert.equal(at(-LANE).x, 5 - LANE, 'in the lane beside it, the slot of that lane');
   assert.equal(at(3 * LANE), null, 'nothing within reach');
-  // Changing lanes, the next one comes into play before the border is crossed.
-  assert.equal(at(LANE - 29).s, 1300);
+  // Changing lanes, the next one comes into play before the border is crossed; a nearer wall next door does not.
+  assert.equal(at(LANE / 2 + 2).s, 1300); assert.equal(at(LANE / 2 - 2).s, 1400);
+  const sim = arena({ gates }); sim.ship.x = LANE / 2 - 8; fly(sim, 0.3, input({ mode: 'stick', ax: 1 }));
+  assert.ok(sim.ship.x < LANE / 2 + 6 && sim.nextGate.s === 1300, 'on its way there');
+});
+
+test('of the openings of one wall, the next gate is the one the ship is flying at', () => {
+  const gates = [{ s: 1400, x: -14, rot: UP }, { s: 1400, x: 0, y: 6, worth: 0, kind: 'window', halfLen: 5, halfGap: 3 }, { s: 1400, x: 12, rot: Q }, { s: 1400, x: 24, y: -6 }];
+  const near_ = (o, inp = {}, sec = 0.3) => { const sim = arena({ gates, assist: false }); Object.assign(sim.ship, o); fly(sim, sec, input(inp)); return sim.nextGate.x; };
+  assert.equal(near_({ x: 0, y: 5 }, { px: 0, py: 5 }), 0); assert.equal(near_({ x: 12 }, { px: 12 }), 12); assert.equal(near_({ x: 24, y: -6 }, { px: 24, py: -6 }), 24);
+  // It follows the stick, not only the place.
+  assert.equal(near_({ x: -2 }, { mode: 'stick', ax: -0.7 }), -14); assert.equal(near_({ x: 8 }, { mode: 'stick', ax: 0.45 }), 24);
+  // In between, a wing on edge speaks for the upright slot. Any roll fits a window.
+  const turned = (roll) => { const sim = arena({ gates, assist: false }); sim.ship.x = -7.2; sim.ship.y = 0; sim.ship.roll = sim.ship.rollTo = roll; sim.step(1 / 60, input({ px: -7.2 })); return sim; };
+  assert.equal(turned(UP).nextGate.x, -14); assert.equal(turned(0).nextGate.x, 0); assert.equal(turned(0).align, 1);
+  // One wall is announced once, however the ship wavers.
+  const sim = arena({ gates }), ev = [];
+  for (let k = 0; k < 8; k++) ev.push(...fly(sim, 0.1, input({ mode: 'stick', ax: k % 2 ? 1 : -1 })));
+  assert.equal(types(ev).filter((e) => e === 'gate').length, 1);
 });
 
 test('aim assist works for the stick, and gives way to a pilot who wants out', () => {
