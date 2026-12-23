@@ -34,15 +34,16 @@ Tests for the flight rules (Node 20 or later):
 npm test
 ```
 
-The live site is served from the branch `gh-pages`: pushing there puts it online.
+The live site is served from the branch `gh-pages`: pushing there puts it online. After changing a script or a style run `npm run stamp`, so that
+nobody gets an old one from a cache; the tests tell you if you forget.
 If the address changes, update `LINKS.site` in `js/config.js`, the `og:image` and `twitter:image` tags in `index.html`, and the Play link above.
 
 ## Where things are
 
 `SPEC.md` describes the design and how the modules fit together. In short: `course.js` lays fifteen lanes side by side, each with a path
-that can always be flown, and builds obstacles around them, `walls.js` gives every wall its ways through, `sim.js` holds the rules, `world.js`, `scenes.js` and `hull.js` draw the Arc, `cinema.js` plays
-the bomb and the escape, `ship.js` and `fx.js` the ship, `post.js` the light, `audio.js` synthesises all sound but the radio voice,
-whose lines are in `radio.js` and `voice/`, `ui.js`, `input.js` and `share.js` do the rest.
+that can always be flown, and builds obstacles around them, `walls.js` gives every wall its ways through, `sim.js` holds the rules, `world.js`,
+`scenes.js` and `hull.js` draw the Arc, `cinema.js` plays the bomb and the escape, `ship.js` and `fx.js` draw the ship, `post.js` the light,
+`audio.js` synthesises all sound but the radio voice, whose lines are in `radio.js` and `voice/`, `ui.js`, `input.js` and `share.js` do the rest.
 
 Add `?dev` for development: `?dev&sector=5` starts in the Breach, `&bot` lets the autopilot fly, `&scale=1` fixes the resolution,
 `&seed=7` fixes the course.

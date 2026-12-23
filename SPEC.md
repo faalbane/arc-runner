@@ -132,6 +132,7 @@ Events: `thread {perfect, gate}`, `pass {gate}` (a window), `graze {x,y,side}`, 
 - **Fire.** `lead` starts at 600 m and shrinks by 4 m/s at first, 34 in the end; more than 600 is not banked. Before some gateways it flares up,
   comes to about 210 m, and falls back. When and where follows from the seed.
 - **Roll.** Flip goes to upright, or back to level. Taps turn to the next 45 degrees and queue up. Holding spins, letting go settles on a detent.
+- **Shield.** Broken, it protects for 1.4 s, and as far as any wall that comes right after: the first one that counts was in plain view before.
 - **Aim assist** leads a ship whose roll fits, and which would nearly hit the slot, to its middle; it fades as the run gets long.
 
 ## bot.js, test/pilots.mjs
@@ -141,7 +142,8 @@ lane can be flown. `test/pilots.mjs` has pilots as slow and clumsy as people, fo
 ## Drawing
 - `hull.js`: `Parts` is one table on the GPU (a float texture) that holds every solid part, placed by course distance, so nothing is sent again when the
   origin moves. Each frame `draw()` writes lists of row numbers per shape: what the camera can see and the haze does not hide, no finer than its
-  size on screen needs, nearest first. `Pool` is a small set of parts for the scenes in cinema.js. `Shafts`: soft beams. `Bursts`: explosions.
+  size on screen needs, nearest first. What moves lives in the first rows, because Safari and Firefox copy all rows before the one that is sent.
+  `Pool` is a small set of parts for the scenes in cinema.js. `Shafts`: soft beams. `Bursts`: explosions.
 - `world.js`: `world.put(own, form, o)` adds a part that belongs to `own` and goes with it. Patterns and scenery are put up a little per frame, far
   ahead, behind the haze (`U.uFar`). `world.parts.count`, `world.parts.dropped`; `world.pools` is the list of meshes, to hide them.
   `world.events`: `{ type: 'burst', x, y, s, size }`, read and cleared by main each frame.
@@ -155,7 +157,8 @@ lane can be flown. `test/pilots.mjs` has pilots as slow and clumsy as people, fo
 ## States and scenes
 main.js: loading, title, intro, play, pause, outro, over. `cinema.js` runs intro and outro: it owns the camera and an `actor` (the sim with its own
 `ship`) while `active`; the run is not stepped. The reactor set lies behind the start (s < 0), and the intro hands over in one continuous move to the
-chase camera at s = 0. Any key, click or tap skips it. A retry goes straight to flying. The outro keeps drawing behind the result until `end()`.
+chase camera at s = 0. Any key, click or tap skips it. A retry goes straight to flying. In the outro the end of the ring is the mouth of the hall, three bays wide,
+and about three times larger than life: true to scale it would be a thin crack. The outro keeps drawing behind the result until `end()`.
 `actor.scene = { wind, still, motes, heat, light(U) }`, `post.aim = { at, blur }` and `ship.SCALE` serve the scenes.
 
 ## Sound
@@ -180,4 +183,5 @@ share.js: `shareUrl(result)` is `${site}?c=<seed base36>.<dist>`, `parseChalleng
 ## Working on it
 `npm test` runs the rules: courses can be flown, walls have ways through and no leaks, nothing solid where scenery or gateways are, no quiet place,
 difficulty measured with the pilots. `?dev` gives `window.arc` in the page; with `&hold` nothing moves until `arc.run(seconds)`.
-The live site is the branch `gh-pages`: pushing `main` there puts it online.
+`npm run stamp` writes the addresses of all scripts and styles into index.html, each with a stamp of its content. Without it a visitor may get the
+old files, or some of each, from the caches for ten minutes after an update. The live site is the branch `gh-pages`: pushing `main` there puts it online.

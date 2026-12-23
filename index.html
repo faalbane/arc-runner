@@ -28,17 +28,54 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/saira.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="modulepreload" href="js/main.js">
-<link rel="modulepreload" href="vendor/three.module.min.js">
-<link rel="stylesheet" href="css/style.css">
+<!-- Where each script is found: the stamp changes with its content, see tools/stamp.mjs. -->
+<script type="importmap">
+  { "imports": {
+    "./js/audio.js": "./js/audio.js?393a7d15",
+    "./js/bot.js": "./js/bot.js?cb3e79b5",
+    "./js/cinema.js": "./js/cinema.js?c82015c0",
+    "./js/collide.js": "./js/collide.js?bb01a3b9",
+    "./js/config.js": "./js/config.js?cc73163c",
+    "./js/course.js": "./js/course.js?4b8d145f",
+    "./js/fx.js": "./js/fx.js?cfbb5923",
+    "./js/glsl.js": "./js/glsl.js?af6fd7b3",
+    "./js/hull.js": "./js/hull.js?62aad873",
+    "./js/input.js": "./js/input.js?e04b0cdb",
+    "./js/main.js": "./js/main.js?ad225bb2",
+    "./js/post.js": "./js/post.js?70c3cf1c",
+    "./js/radio.js": "./js/radio.js?ec0fe093",
+    "./js/rng.js": "./js/rng.js?0ca388aa",
+    "./js/scenes.js": "./js/scenes.js?195b3d67",
+    "./js/sectors.js": "./js/sectors.js?85c3173e",
+    "./js/share.js": "./js/share.js?2378b95b",
+    "./js/ship.js": "./js/ship.js?65dd600c",
+    "./js/sim.js": "./js/sim.js?133416af",
+    "./js/textures.js": "./js/textures.js?d83aa899",
+    "./js/ui.js": "./js/ui.js?31d7c147",
+    "./js/walls.js": "./js/walls.js?2ef8faa3",
+    "./js/world.js": "./js/world.js?5d5c31e1",
+    "./vendor/three.module.min.js": "./vendor/three.module.min.js?2f3e4881"
+  } }
+</script>
+<link rel="modulepreload" href="js/main.js?ad225bb2">
+<link rel="modulepreload" href="vendor/three.module.min.js?2f3e4881">
+<link rel="stylesheet" href="css/style.css?dc78e8ed">
 <script>
+  function noGame(text) { document.documentElement.classList.add('no-gl'); if (text) document.getElementById('nope-text').textContent = text; }
+  // Scripts of two versions met, in the minutes around an update: get the page once more. If that is no cure, say so.
+  addEventListener('error', function (e) {
+    if (window.READY || !e.error || e.error.name !== 'SyntaxError') return;
+    var now = Date.now(), last = now;
+    try { var was = +sessionStorage.getItem('arc.again'); sessionStorage.setItem('arc.again', now); last = was; } catch (x) { /* no storage, no second try */ }
+    if (now - last > 60000) location.reload(); else noGame('Arc Runner could not start in this browser. Reload the page, or open it in a current Chrome, Edge, Firefox or Safari.');
+  });
   // Say so plainly when this browser cannot draw the game, instead of showing a black page.
   try {
     var gl = document.createElement('canvas').getContext('webgl2');
     if (!gl) throw 0;
     var lose = gl.getExtension('WEBGL_lose_context');
     if (lose) lose.loseContext();
-  } catch (e) { document.documentElement.classList.add('no-gl'); }
+  } catch (e) { noGame(); }
 </script>
 <noscript><style>.status { display: none; } .sweep { stroke-dashoffset: 0 !important; }</style></noscript>
 </head>
@@ -234,6 +271,6 @@
 </div>
 <noscript><p class="noscript">Arc Runner is a game, so it needs JavaScript. Turn it on and reload to fly.</p></noscript>
 
-<script type="module" src="js/main.js" onerror="document.documentElement.classList.add('no-gl');document.getElementById('nope-text').textContent='Arc Runner could not load. Check your connection, then reload the page.'"></script>
+<script type="module" src="js/main.js?ad225bb2" onerror="noGame('Arc Runner could not load. Check your connection, then reload the page.')"></script>
 </body>
 </html>
