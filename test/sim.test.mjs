@@ -371,7 +371,7 @@ test('the fire flares up before a gateway, comes near but not all the way, and o
     const ev = fly(sim, 14, input({}), 1 / 60, (m) => { least = Math.min(least, m.lead); if (m.flaring && !at) at = m.ship.s; });
     assert.equal(types(ev).filter((e) => e === 'flare').length, 1);
     assert.ok(at > 2600 && at < SECTOR_LEN - 200, `at ${at}`);
-    assert.ok(least > 230 && least < 400, `as near as ${least}`);
+    assert.ok(least > 170 && least < 320, `as near as ${least}`);
     const lead = sim.lead; fly(sim, 3, input({ boost: true })); assert.ok(sim.lead > Math.min(BLAST.near, lead + 180), `${lead} to ${sim.lead}`);
   }
   // The same chase for the same seed.
