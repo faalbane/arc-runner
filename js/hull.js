@@ -224,8 +224,8 @@ const BLOCK = 64;                        // instances per dirty block
 
 export class Pool {
   constructor(shape, max, high = true) {
-    const src = shape === 'box' ? chamferBox() : shape === 'plain' ? plainBox() : shape === 'cyl' ? cylinder(high ? 20 : 14) : shape === 'rod' ? cylinder(8, false)
-      : shape === 'rock' ? rock(high ? 4 : 2) : shape === 'truss' ? truss() : arch(high ? 40 : 24);
+    const src = shape === 'box' ? chamferBox() : shape === 'plain' ? plainBox() : shape === 'cyl' ? cylinder(high ? 20 : 10) : shape === 'rod' ? cylinder(8, false)
+      : shape === 'rock' ? rock(high ? 4 : 2) : shape === 'truss' ? truss() : arch(high ? 40 : 20);
     const g = (this.geometry = new THREE.InstancedBufferGeometry());
     const add = (name, arr, n) => g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(arr), n));
     add('position', src.sign, 3); add('aBev', src.bev, 3); add('normal', src.nor, 3); add('aEdge', src.edge, 1); g.setIndex(src.idx);
