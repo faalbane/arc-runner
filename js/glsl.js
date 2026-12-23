@@ -21,6 +21,9 @@ export const U = {
   uFire:   { value: 0 },                 // light of the fire behind the ship, 0..1 (sim.danger, eased)
   uAlarm:  { value: 0 },                 // the emergency lighting's pulse, 0..1
   uBoost:  { value: 0 },                 // sim.ship.boost
+  uFar:    { value: 1500 },              // how far ahead the hall is built; it fades into the haze before that
+  uBurst:  { value: new THREE.Vector4(0, 0, 0, 0) },  // the brightest distant explosion: xyz, w = size x strength
+  uPlanet: { value: new THREE.Vector4(0, 0, -1, 0.4) },  // direction, sine of its angular radius
   uBoom:   { value: new THREE.Vector4(0, 0, 0, 0) },  // explosion light: xyz, w = strength
   uMapN:   { value: null },              // array: normal.xy, cavity, glow mask
   uMapC:   { value: null },              // array: albedo, roughness, metal, hue
@@ -31,9 +34,13 @@ const PAL = SECTORS.map((d) => ({
   uFogA: lin(d.fogA, d.fogAGain), uFogB: lin(d.fogB, d.fogBGain), uFogC: lin(d.fogC, d.fogCGain), uFogD: d.fogD, uCore: d.core, uSpace: d.space,
   uKeyDir: new THREE.Vector3(...d.keyDir).normalize(), uKey: lin(d.key, d.keyGain),
   uAmbT: lin(d.ambT), uAmbB: lin(d.ambB), uLamp: lin(d.lamp, d.lampGain), uAccent: lin(d.accent), uHull: lin(d.hull),
+  uPlanet: new THREE.Vector4(-0.62, -0.34, -1, 0.4),
 }));
+// The Way Out: the Breach at sunrise. The sun stands over the edge of the world, straight ahead, and shines in.
+export const WAY_OUT = PAL.length;
+PAL.push({ ...PAL[WAY_OUT - 1], uKeyDir: new THREE.Vector3(0.07, 0.10, -1).normalize(), uPlanet: new THREE.Vector4(-0.25, -0.62, -1, 0.56) });
 
-// Blend the palette of sector a into sector b (indices 0..5), t in 0..1.
+// Blend the palette of sector a into sector b (indices 0..5, or WAY_OUT), t in 0..1.
 export function setPalette(a, b, t) {
   const p = PAL[a], q = PAL[b];
   for (const k in p) {
@@ -48,10 +55,10 @@ export const GLSL_COMMON = /* glsl */`
   precision highp float;
   precision highp int;
   precision highp sampler2DArray;
-  uniform float uTime, uBase, uShipS, uSpeed, uFogD, uCore, uSpace, uHead, uFire, uAlarm, uBoost;
+  uniform float uTime, uBase, uShipS, uSpeed, uFogD, uCore, uSpace, uHead, uFire, uAlarm, uBoost, uFar;
   uniform vec2 uBend;
   uniform vec3 uShip, uFogA, uFogB, uFogC, uKeyDir, uKey, uAmbT, uAmbB, uLamp, uAccent, uHull;
-  uniform vec4 uBoom;
+  uniform vec4 uBoom, uBurst, uPlanet;
   #define PI 3.14159265
   float hash11(float p){ p = fract(p*.1031); p *= p+33.33; p *= p+p; return fract(p); }
   float hash21(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
@@ -71,6 +78,8 @@ export const GLSL_SHADE = /* glsl */`
     col += uFogA*(broad*.38 + tight*.85);
     float k = max(dot(d, uKeyDir), 0.);
     col += uKey*(pow(k, 6.)*.05*(1.-uSpace) + pow(k, 90.)*.10);
+    float back = max(d.z, 0.);
+    col += vec3(1.,.30,.07)*uFire*(back*.5 + pow(back, 8.)*2.5);      // the fire coming up from behind
     return col;
   }
   // Background, including open space for the Breach.
@@ -126,13 +135,20 @@ export const GLSL_SHADE = /* glsl */`
     o += dif*ao*uFogA*.22*max(0., -N.z*.6+.4);                  // spill from the vanishing point
     o += dif*ao*(uFogB*.5/(1. + 3.*uFogB.g*uFogB.g) + uKey*.05)*max(N.z, 0.);              // soft fill on whatever faces the pilot
     o += uKey*arcLobe(uKeyDir, N, V, dif, F0, rough)*mix(ao,1.,.5);
-    // One lamp per side every 64 m stands in for hundreds.
-    float sW = uBase - w.z;
-    float ds = (fract(sW/64. + .5) - .5)*64.;
-    vec3 toL = vec3((w.x < 0. ? -30. : 30.) - w.x, 20.*(w.y < 0. ? -1. : 1.) - w.y, ds);
-    float dl = length(toL);
+    // A grid of lamps along the lane borders, every 72 m across and 64 m along. The nearest one stands in for all.
+    // One in seven is an alarm lamp: world.js hangs them by the same rule.
+    float sW = uBase - w.z, li = clamp(floor(w.x/72.), -3., 2.), lj = floor(sW/64. + .5), ds = sW - lj*64.;
+    vec3 toL = vec3(li*72. + 36. - w.x, w.y < 0. ? -20.8 - w.y : 20.8 - w.y, ds);
+    float dl = length(toL), red = step(mod(li*3. + lj*5. + 700., 7.), .5);
     float fall = 260./(dl*dl + 90.) * smoothstep(32., 14., abs(ds)) * smoothstep(120., 40., dl);
-    o += uLamp*fall*arcLobe(toL/dl, N, V, dif, F0, max(rough, .25))*mix(ao,1.,.3);
+    o += mix(uLamp*(1. - .3*uAlarm), vec3(5.,.22,.10)*(.12 + uAlarm), red)*fall*arcLobe(toL/dl, N, V, dif, F0, max(rough, .25))*mix(ao,1.,.3);
+    // The fire behind: a wall of light the width of the hall. It licks and flickers, and dies away down the hall.
+    if (uFire > .002) {
+      float ahead = max(uShip.z - w.z, 0.), lick = .8 + .2*sin(uTime*11. + w.x*.05 + w.y*.09)*sin(uTime*6.3 - w.x*.03);
+      o += vec3(1.,.33,.08)*uFire*lick*(5.5*exp(-ahead/120.) + .7*exp(-ahead/500.))*(dif*ao*max(N.z*.75 + .25, 0.) + F0*.35*pow(max(dot(reflect(-V, N), vec3(0.,0.,1.)), 0.), 3.));
+    }
+    // A distant explosion
+    if (uBurst.w > .01) { vec3 tb = uBurst.xyz - w; float db = dot(tb, tb); o += vec3(1.,.45,.16)*uBurst.w*(5200./(db + 900.))*dif*ao*max(dot(N, tb)/sqrt(db)*.8 + .2, 0.); }
     // Headlight
     vec3 th = uShip + vec3(0.,0.,-2.) - w; float dh = length(th); vec3 Lh = th/dh;
     float cone = smoothstep(.80, .985, Lh.z);
