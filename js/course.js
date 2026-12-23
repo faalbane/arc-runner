@@ -566,7 +566,7 @@ function corkscrew(b) {
 function knife(b) {
   const { rng, d, info, L, R } = b;
   const rot = d > 0.2 && rng.chance(info.lap > 0 ? 0.35 : 0.2) ? 0 : UP;
-  const ux = Math.cos(rot), uy = Math.sin(rot), G = b.between(1.45, 1.12);
+  const ux = Math.cos(rot), uy = Math.sin(rot), G = b.between(1.24, 1.06);     // never wide enough for a level wing
   const len = Math.min(clamp(b.m(rng.range(1.75, 2.3)), 160, 420), b.hi - b.front);
   const front = b.front, back = front + len, s = front + len / 2;
   const c = b.hop(3, Math.min(9, b.reach((front - b.s0) / b.v - 0.15)), 14, 4);

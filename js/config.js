@@ -41,7 +41,7 @@ export const BOOST = { gain: 0.5, up: 0.16, down: 0.4, burn: 1 / 3, regen: 1 / 1
 
 // The fire behind. It starts `lead` metres back and gains on a cruising ship, by close[0] m/s at first and nearly
 // close[1] in the end. A lead over `most` is not banked. Under `near` metres it can be seen, felt and heard.
-export const BLAST = { lead: 660, most: 700, close: [4, 34], near: 460 };
+export const BLAST = { lead: 600, most: 600, close: [3.5, 34], near: 460 };
 
 export const SECTOR_LEN = 4000;                  // twenty-five of them to the way out
 export const REBASE = 4096;   // render-space origin shift; every repeating length must divide this

@@ -359,7 +359,7 @@ export class Sim {
   }
 
   // How much faster than a cruising ship the fire is.
-  closing(s) { return BLAST.close[0] + (BLAST.close[1] - BLAST.close[0]) * difficultyAt(s) ** 6; }
+  closing(s) { return BLAST.close[0] + (BLAST.close[1] - BLAST.close[0]) * difficultyAt(s) ** 7; }
 
   // How long a broken shield protects. In a row of walls each hides the next, so one that comes right after
   // the usual time is let through as well: the first wall that counts has always been in plain view first.
