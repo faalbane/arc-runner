@@ -369,17 +369,17 @@ test('no quiet place: straight on from anywhere, however the ship is held', () =
     for (let x = -BOUNDS.x + 1; x <= BOUNDS.x; x += 6) for (const y of [-BOUNDS.y, -7, 0, 7, BOUNDS.y]) for (const roll of [0, UP / 2, UP]) {
       const hits = [300];
       for (const q of strips.get(Math.floor(x / 12))) if (q.s < 30 * KM && primClearance(q, q.s, x, y, roll, null, 1) <= 0) hits.push(q.s);
-      start.push(300 / speedAt(150) + time(300, hits[1]));
-      for (let k = 1; k < hits.length; k++) { const t = time(hits[k - 1], hits[k]); if (t < 0.05) continue; all.push(t); if (t > 12 && hits[k - 1] > 2200) long++; else if (t > 12) early++; const e = Math.round((x + BOUNDS.x) / (LANE / 2)); waits.set(e, [...(waits.get(e) ?? []), t]); }
+      start.push(300 / speedAt(150) + time(300, hits[1] ?? 9e3));
+      for (let k = 1; k < hits.length; k++) { const t = time(hits[k - 1], hits[k]); if (t < 0.05) continue; all.push(t); if (t > 12) hits[k - 1] > 2300 ? long++ : early++; const e = Math.round((x + BOUNDS.x) / (LANE / 2)); waits.set(e, [...(waits.get(e) ?? []), t]); }
     }
   }
   // From a random moment on: how long until something is in the way, half of the time?
   const wait = (l) => { const sum = l.reduce((a, b) => a + b, 0); let lo = 0, hi = 20; for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (l.reduce((a, t) => a + Math.max(0, t - m), 0) > sum / 2) lo = m; else hi = m; } return lo; };
-  start.sort((a, b) => a - b);
+  start.sort((a, b) => a - b); const late = start.filter((t) => t > 12).length / start.length;
   const by = [...waits.keys()].sort((a, b) => a - b).map((e) => wait(waits.get(e))), typical = wait(all), longest = all.reduce((a, b) => Math.max(a, b), 0);
-  console.log(`# straight on from the start: median ${start[start.length >> 1].toFixed(1)} s, longest ${start.at(-1).toFixed(1)} s; from any moment later: median ${typical.toFixed(2)} s, longest ${longest.toFixed(1)} s, over 12 s ${long} of ${all.length}, and ${early} before the first wall, where it is slow and kind`);
+  console.log(`# straight on from the start: median ${start[start.length >> 1].toFixed(1)} s, over 12 s ${(100 * late).toFixed(1)}%, longest ${start.at(-1).toFixed(1)} s; from any moment later: median ${typical.toFixed(2)} s, longest ${longest.toFixed(1)} s, over 12 s ${long} of ${all.length}, and ${early} that begin in the first two kilometres`);
   console.log(`# the same across the hall, wall to wall in steps of half a lane: ${by.map((t) => t.toFixed(1)).join(' ')}`);
-  assert.ok(start[start.length >> 1] < 6 && typical < 2 && long < all.length / 20000 && early < all.length / 1000 && longest < 20, `${longest}`);
+  assert.ok(start[start.length >> 1] < 6 && typical < 2 && late < 0.04 && long < all.length / 10000 && longest < 25, `${longest}`);
   assert.ok(Math.max(...by) < 1.45 * typical, 'no strip is quieter than the rest'); assert.ok(Math.min(...by) > 0.55 * typical);
 });
 

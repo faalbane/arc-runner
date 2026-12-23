@@ -127,7 +127,7 @@ const wide = (q) => Math.abs(q.hx * Math.cos(q.rot)) + Math.abs(q.hy * Math.sin(
 const high = (q) => Math.abs(q.hx * Math.sin(q.rot)) + Math.abs(q.hy * Math.cos(q.rot));
 
 class Builder {
-  constructor(lane, type, rng, s0, lo, hi, { easy = null, bulk = null } = {}) {
+  constructor(lane, type, rng, s0, lo, hi, { easy = 0, bulk = null } = {}) {
     this.lane = lane; this.course = lane.course; this.path = lane.path; this.type = type; this.rng = rng;
     this.L = lane.L; this.R = lane.R;                // the strip it may build in
     this.s0 = s0; this.hi = hi; this.easy = easy; this.bulk = bulk;
@@ -308,7 +308,7 @@ class Builder {
     if (to - from < 20) return;
     for (const p of this.prims) lane.close(p);
     const open = [...lane.closed].map((s, i) => ({ i, t: (to - s) / this.v + rng.next() })).filter((e) => e.t > 4.5).sort((p, q) => q.t - p.t);
-    for (const { i } of open.slice(0, this.easy ? 12 : open.length)) {
+    for (const { i } of open) {
       if (this.full()) break;
       if (lane.closed[i] > from) continue;                             // a neighbour's piece has closed it already
       const [x, y] = lane.cell(i), rock = this.type === 'debris';
@@ -375,7 +375,7 @@ function blocks(b) {
   for (const r of rows) cube(r.s, r.x + rng.range(-0.6, 0.6), r.y + rng.range(-0.6, 0.6), rng.range(2.6, 3.7));
   // Then the rest of the city, in random order, so that a full budget thins it evenly. In reach the cubes
   // keep to the lattice, right up to the borders of the lane. Above and below they grow into giants.
-  const fill = b.easy ? 0.2 : b.between(0.33, 0.42) * b.fill, lots = [];
+  const fill = b.easy ? [0, 0.24, 0.16][b.easy] : b.between(0.33, 0.42) * b.fill, lots = [];
   for (const r of rows) {
     const near = () => r.s + rng.range(-0.3, 0.3) * gap;
     for (let i = -7; i <= 7; i++) for (let j = -3; j <= 3; j++) {
@@ -391,7 +391,7 @@ function blocks(b) {
   }
   lots.sort((p, q) => p.k - q.k);
   for (const c of lots) {
-    if (b.full(b.easy ? 8 : 18)) break;
+    if (b.full(18)) break;
     const sway = c.inner && d > 0.45 && rng.chance(0.18);          // later, some of the city moves
     cube(c.s, c.x, c.y, c.h, {
       rot: rng.chance(0.12) ? Q : 0,
@@ -487,7 +487,7 @@ function pillars(b) {
     axis: 'x', rows: b.easy ? 4 : rng.int(5, 7), beat: b.easy ? 1.5 : b.between(1.1, 0.92) * b.pace, step: b.easy ? [6.2, 7.4] : undefined,
     narrow: b.easy ? 0 : b.between(0.3, 0.45), must: !b.easy && info.def.id === 'spine',
     swap: b.d > 0.5 && rng.chance(0.35),
-    hs: () => slab ? rng.range(3, 5) : rng.range(1.6, 3), slim: b.between(2.36, 1.9), wide: [3.6, 4.6], gap: b.easy ? [8.8, 10.4] : [6.2, 8],
+    hs: () => slab ? rng.range(3, 5) : rng.range(1.6, 3), slim: b.between(2.36, 1.9), wide: [3.6, 4.6], gap: b.easy ? [9.6, 11] : [6.2, 8],
     ...shapes(b, round),
   });
 }
@@ -890,8 +890,8 @@ const PATTERNS = {
 };
 export const PATTERN_TYPES = [...Object.keys(PATTERNS), 'bulkhead', 'arcade'];
 
-// The first minute teaches, in every lane: dodge, weave, then a slot you can take level, then one you cannot,
-// then a first taste of the light. Lanes start with different things, so that the choice shows at once.
+// The first half minute teaches, in every lane: dodge, then a wall with a wide window and a level slot, then one that
+// wants a turn, then weave and a first taste of the light. Lanes start with different things, so that the choice shows at once.
 const LESSONS = [['blocks', 'pillars', 'lasers'], ['pillars', 'blocks', 'beams'], ['lasers', 'beams', 'blocks']];   // by distance from the middle lane, over and over
 
 // -------------------------------------------------------------------------------------------- course
@@ -1038,7 +1038,7 @@ export class Course {
     const wall = (lesson = 0, turn = rng.chance(0.34)) => ({ s: 0, hs: rng.range(2, 3.6), turn, lesson });
     if (n === 0 && this.start === 0) {                  // the lessons: a way for everyone, and then one for those who turn
       const a = { clear: 0, hop: 6, walls: [wall(1, false)] }, b = { clear: 0, hop: 7, walls: [wall(2, true)] };
-      a.walls[0].s = 2250; a.clear = 2250 - 2.1 * v;
+      a.walls[0].s = 1640; a.clear = 1640 - 2.1 * v;                // twelve seconds in
       b.walls[0].s = a.walls[0].s + 3.6 * v; b.clear = a.walls[0].s;
       plan.push(a, b);
       return plan;
@@ -1078,9 +1078,9 @@ export class Course {
     if (type === null && !bulk) { lane.end = n >= LAST ? Infinity : base + SECTOR_LEN; lane.blocked = false; return; }
     type ??= 'bulkhead';
 
-    const b = new Builder(lane, type, rng, s0, lo, type === 'bulkhead' ? end : hi, { easy: lesson && type !== 'bulkhead' ? {} : null, bulk: type === 'bulkhead' ? bulk : null });
+    const b = new Builder(lane, type, rng, s0, lo, type === 'bulkhead' ? end : hi, { easy: !lesson || type === 'bulkhead' ? 0 : lane.count === 0 ? 2 : 1, bulk: type === 'bulkhead' ? bulk : null });
     (type === 'bulkhead' ? bulkhead : PATTERNS[type].make)(b);
-    if (PATTERNS[type]?.loose) b.stop();
+    if (PATTERNS[type]?.loose && b.easy < 2) b.stop();
     if (n > 0 && s0 === base) b.welcome();
     const made = b.finish();
     this.patterns.push({ id: this.count++, lane: lane.k, type, sector: n, ...made });
