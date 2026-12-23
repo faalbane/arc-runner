@@ -25,7 +25,7 @@ export const U = {
 
 const lin = (hex, gain = 1) => { const c = new THREE.Color(hex); return new THREE.Vector3(c.r * gain, c.g * gain, c.b * gain); };
 const PAL = SECTORS.map((d) => ({
-  uFogA: lin(d.fogA, d.fogAGain), uFogB: lin(d.fogB), uFogC: lin(d.fogC), uFogD: d.fogD, uCore: d.core, uSpace: d.space,
+  uFogA: lin(d.fogA, d.fogAGain), uFogB: lin(d.fogB, d.fogBGain), uFogC: lin(d.fogC, d.fogCGain), uFogD: d.fogD, uCore: d.core, uSpace: d.space,
   uKeyDir: new THREE.Vector3(...d.keyDir).normalize(), uKey: lin(d.key, d.keyGain),
   uAmbT: lin(d.ambT), uAmbB: lin(d.ambB), uLamp: lin(d.lamp, d.lampGain), uAccent: lin(d.accent), uHull: lin(d.hull),
 }));
@@ -60,8 +60,9 @@ export const GLSL_COMMON = /* glsl */`
 // Fragment helpers: sky/haze, reflections and the one lighting model.
 export const GLSL_SHADE = /* glsl */`
   vec3 arcHaze(vec3 d){
+    d = normalize(d - vec3(uBend*900., 0.));                    // the vanishing point follows the curve
     float c = max(0., -d.z);
-    vec3 col = mix(uFogC, uFogB, smoothstep(.25, 1., c));
+    vec3 col = mix(uFogC, uFogB, smoothstep(.35, 1., c));
     col *= 1. + .25*d.y;
     float broad = pow(c, uCore), tight = pow(c, uCore*10.);
     col += uFogA*(broad*.38 + tight*.85);
@@ -120,6 +121,7 @@ export const GLSL_SHADE = /* glsl */`
     vec3 F0 = mix(vec3(.04), alb, metal), dif = alb*(1.-metal*.9);
     vec3 o = dif*ao*mix(uAmbB, uAmbT, N.y*.5+.5);
     o += dif*ao*uFogA*.22*max(0., -N.z*.6+.4);                  // spill from the vanishing point
+    o += dif*ao*(uFogB*.5/(1. + 3.*uFogB.g*uFogB.g) + uKey*.05)*max(N.z, 0.);              // soft fill on whatever faces the pilot
     o += uKey*arcLobe(uKeyDir, N, V, dif, F0, rough)*mix(ao,1.,.5);
     // One lamp per side every 64 m stands in for hundreds.
     float sW = uBase - w.z;
@@ -131,7 +133,7 @@ export const GLSL_SHADE = /* glsl */`
     // Headlight
     vec3 th = uShip + vec3(0.,0.,-2.) - w; float dh = length(th); vec3 Lh = th/dh;
     float cone = smoothstep(.80, .985, Lh.z);
-    o += vec3(.82,.93,1.)*uHead*cone*(2600./(dh*dh + 1400.))*smoothstep(260., 60., dh)*arcLobe(Lh, N, V, dif, F0, max(rough,.3));
+    o += vec3(.82,.93,1.)*uHead*cone*(5600./(dh*dh + 2400.))*smoothstep(460., 80., dh)*arcLobe(Lh, N, V, dif, F0, max(rough,.3));
     // Explosion
     if (uBoom.w > .001) { vec3 tb = uBoom.xyz - w; float db = length(tb);
       o += vec3(1.,.62,.34)*uBoom.w*(900./(db*db+40.))*arcLobe(tb/db, N, V, dif, F0, max(rough,.3)); }

@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Arc Runner</title>
+<meta name="description" content="Fly through a derelict ship the size of a world. Turn on your wingtip, thread the gaps, get as far as you can. Free, in your browser.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05090d">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="canonical" href="https://faalbane.github.io/arc-runner/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Arc Runner">
+<meta property="og:title" content="Arc Runner">
+<meta property="og:description" content="Fly through a derelict ship the size of a world. How far can you get?">
+<meta property="og:url" content="https://faalbane.github.io/arc-runner/">
+<meta property="og:image" content="https://faalbane.github.io/arc-runner/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A small flat ship on its wingtip, threading a gap inside a vast derelict vessel">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@faalbane">
+<meta name="twitter:creator" content="@faalbane">
+<meta name="twitter:title" content="Arc Runner">
+<meta name="twitter:description" content="Fly through a derelict ship the size of a world. How far can you get?">
+<meta name="twitter:image" content="https://faalbane.github.io/arc-runner/og.jpg">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/saira.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="vendor/three.module.min.js">
+<link rel="stylesheet" href="css/style.css">
+<script>
+  // Say so plainly when this browser cannot draw the game, instead of showing a black page.
+  try {
+    var gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) throw 0;
+    var lose = gl.getExtension('WEBGL_lose_context');
+    if (lose) lose.loseContext();
+  } catch (e) { document.documentElement.classList.add('no-gl'); }
+</script>
+<noscript><style>.status { display: none; } .sweep { stroke-dashoffset: 0 !important; }</style></noscript>
+</head>
+<body>
+<canvas id="view" aria-label="Arc Runner"></canvas>
+
+<svg width="0" height="0" class="defs" aria-hidden="true" focusable="false">
+  <defs>
+    <!-- Letterforms drawn from Michroma (SIL OFL). The A has no bar of its own: the arc is its bar.
+         share.js reads these two paths as well, for the picture card. -->
+    <path id="wm-arc" d="M14.6 0L0 0L58.3-100L75-100L133.3 0L118.8 0L66.7-91.7ZM153.3 0L153.3-100L220.2-100Q234.8-100 243.8-98.7Q252.7-97.4 257.4-94.2Q262-91 263.6-85.5Q265.2-80 265.2-71.5L265.2-68.9Q265.2-61.1 263.4-55.4Q261.5-49.8 256.3-46.3Q251-42.8 240.6-41.4L262.4 0L249.9 0L228.6-40.5Q227.3-40.4 225.9-40.4Q224.5-40.4 223-40.4L165.8-40.4L165.8 0L153.3 0ZM165.8-89.2L165.8-51.2L221-51.2Q232.2-51.2 238.6-52Q245-52.7 248-54.6Q251.1-56.5 251.9-60Q252.7-63.4 252.7-68.9L252.7-71.5Q252.7-77.7 251.6-81.3Q250.4-84.8 246.9-86.5Q243.4-88.2 236.4-88.7Q229.4-89.2 217.8-89.2ZM287.7-48.7L287.7-51.3Q287.7-64.6 289-73.6Q290.3-82.6 293.5-88.3Q296.7-94 302.2-96.9Q307.7-99.9 316-101Q324.4-102.1 336.1-102.1L362.3-102.1Q375.7-102.1 384.9-100.8Q394.1-99.5 399.8-95.8Q405.4-92.1 407.9-84.8Q410.5-77.5 410.5-65.6L398-65.6Q398-75 396.3-80.2Q394.6-85.5 390.6-87.8Q386.6-90.2 379.7-90.7Q372.8-91.3 362.3-91.3L336.1-91.3Q326.8-91.3 320.4-90.7Q314-90.2 310-88.2Q306-86.2 303.9-81.9Q301.8-77.6 301-70.2Q300.2-62.8 300.2-51.3L300.2-48.7Q300.2-37.6 301-30.3Q301.8-23.1 303.9-18.7Q306-14.3 310-12.2Q314-10 320.4-9.4Q326.8-8.7 336.1-8.7L362.3-8.7Q372.8-8.7 379.7-9.2Q386.6-9.6 390.6-11.8Q394.6-14.1 396.3-19.2Q398-24.4 398-33.8L410.5-33.8Q410.5-21.8 407.9-14.7Q405.4-7.5 399.8-3.9Q394.1-0.3 384.9 0.9Q375.7 2.1 362.3 2.1L336.1 2.1Q321.4 2.1 312 0.1Q302.6-1.9 297.2-7.2Q291.9-12.6 289.8-22.6Q287.7-32.6 287.7-48.7Z"/>
+    <path id="wm-runner" d="M0 0L0-100L66.9-100Q81.6-100 90.5-98.7Q99.5-97.4 104.1-94.2Q108.7-91 110.3-85.5Q112-80 112-71.5L112-68.9Q112-61.1 110.1-55.4Q108.3-49.8 103-46.3Q97.7-42.8 87.4-41.4L109.1 0L96.6 0L75.3-40.5Q74-40.4 72.6-40.4Q71.2-40.4 69.7-40.4L12.5-40.4L12.5 0L0 0ZM12.5-89.2L12.5-51.2L67.8-51.2Q78.9-51.2 85.3-52Q91.7-52.7 94.8-54.6Q97.8-56.5 98.6-60Q99.5-63.4 99.5-68.9L99.5-71.5Q99.5-77.7 98.3-81.3Q97.1-84.8 93.6-86.5Q90.1-88.2 83.1-88.7Q76.2-89.2 64.5-89.2ZM206.9 2.1L183.3 2.1Q168.7 2.1 159.3 0.1Q149.8-1.9 144.5-7.2Q139.2-12.6 137.1-22.6Q135-32.6 135-48.7L135-100L147.5-100L147.5-48.7Q147.5-37.6 148.3-30.3Q149-23.1 151.2-18.7Q153.3-14.3 157.3-12.2Q161.3-10 167.7-9.4Q174.1-8.7 183.3-8.7L206.9-8.7Q216.2-8.7 222.6-9.4Q228.9-10 232.9-12.2Q236.9-14.3 239.1-18.7Q241.2-23.1 242-30.3Q242.8-37.6 242.8-48.7L242.8-100L255.3-100L255.3-48.7Q255.3-32.6 253.2-22.6Q251.1-12.6 245.7-7.2Q240.4-1.9 231 0.1Q221.6 2.1 206.9 2.1ZM292.1 0L279.6 0L279.6-100L292.6-100L393.1-15.4L393.2-15.4L393.2-100L405.7-100L405.7 0L392.7 0L292.3-85.3L292.1-85.3ZM446.2 0L433.7 0L433.7-100L446.8-100L547.2-15.4L547.4-15.4L547.4-100L559.9-100L559.9 0L546.8 0L446.4-85.3L446.2-85.3ZM687.9 0L587.9 0L587.9-100L686-100L686-89.6L600.4-89.6L600.4-56.3L682.4-56.3L682.4-45.8L600.4-45.8L600.4-10.4L687.9-10.4ZM707.8 0L707.8-100L774.7-100Q789.4-100 798.3-98.7Q807.3-97.4 811.9-94.2Q816.5-91 818.1-85.5Q819.8-80 819.8-71.5L819.8-68.9Q819.8-61.1 817.9-55.4Q816-49.8 810.8-46.3Q805.5-42.8 795.1-41.4L816.9 0L804.4 0L783.1-40.5Q781.8-40.4 780.4-40.4Q779-40.4 777.5-40.4L720.3-40.4L720.3 0L707.8 0ZM720.3-89.2L720.3-51.2L775.5-51.2Q786.7-51.2 793.1-52Q799.5-52.7 802.5-54.6Q805.6-56.5 806.4-60Q807.3-63.4 807.3-68.9L807.3-71.5Q807.3-77.7 806.1-81.3Q804.9-84.8 801.4-86.5Q797.9-88.2 790.9-88.7Q784-89.2 772.3-89.2Z"/>
+    <symbol id="i-sound" viewBox="0 0 20 20"><path d="M3 7.5v5h3l4 3.5V4L6 7.5z" fill="currentColor"/><path d="M12.8 7.2a4 4 0 0 1 0 5.6M15 5a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 20 20"><path d="M3 7.5v5h3l4 3.5V4L6 7.5z" fill="currentColor"/><path d="m13 7.8 4.4 4.4m0-4.4L13 12.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 20 20"><path d="M6.5 4v12M13.5 4v12" fill="none" stroke="currentColor" stroke-width="2.4"/></symbol>
+    <symbol id="i-cup" viewBox="0 0 20 20"><path d="M3.5 7.5h10v5a3.5 3.5 0 0 1-3.5 3.5H7a3.5 3.5 0 0 1-3.5-3.5zM13.5 9h1.2a1.9 1.9 0 0 1 0 3.8h-1.2M6.7 5.2c0-1 .8-1 .8-2.2M10 5.2c0-1 .8-1 .8-2.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 20 20"><path d="M11.7 8.8 17.2 2.5h-1.3l-4.8 5.5-3.8-5.5H2.9l5.8 8.3-5.8 6.7h1.3l5.1-5.9 4 5.9h4.4zM9.9 10.8l-.6-.8L4.7 3.5h2l3.8 5.4.6.8 4.9 7h-2z" fill="currentColor"/></symbol>
+    <symbol id="i-link" viewBox="0 0 20 20"><path d="M8.3 11.7a3 3 0 0 0 4.3 0l3-3a3 3 0 0 0-4.3-4.3l-1 1M11.7 8.3a3 3 0 0 0-4.3 0l-3 3a3 3 0 0 0 4.3 4.3l1-1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-image" viewBox="0 0 20 20"><path d="M2.75 4.75h14.5v10.5H2.75zM3 13l4-3.8 3.2 3 2.3-2 4.5 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+    <symbol id="i-left" viewBox="0 0 32 32"><path d="M23.5 23.5A10.5 10.5 0 1 0 6.2 12.3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="m4.2 6 1.8 7 6.9-1.9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-right" viewBox="0 0 32 32"><use href="#i-left" transform="matrix(-1 0 0 1 32 0)" width="32" height="32"/></symbol>
+  </defs>
+</svg>
+
+<div id="ui" data-screen="loading" data-device="mouse">
+  <div class="shade" aria-hidden="true"></div>
+
+  <!-- Loading and title are one screen: the arc is the progress bar, then it stays. -->
+  <section class="screen on" id="s-front" data-on="loading title" aria-label="Arc Runner">
+    <div class="top-right">
+      <button class="quiet" data-act="mute" aria-pressed="false"><svg class="icon"><use href="#i-sound"/></svg><span>Sound on</span></button>
+    </div>
+    <p class="dare" id="dare" hidden>Someone flew <b id="dare-dist"></b> on this course. Beat it.</p>
+    <h1 class="brand">
+      <span class="sr">Arc Runner</span>
+      <svg class="wm wm-wide" viewBox="0 -104 1324 108" aria-hidden="true" focusable="false">
+        <defs>
+          <path id="sweep-wide" pathLength="1" d="M-60-26.4A4530 4530 0 0 0 2600-846.4"/>
+          <linearGradient id="glow-wide" gradientUnits="userSpaceOnUse" x1="-60" x2="2500" y1="0" y2="0">
+            <stop offset="0" class="stop" stop-opacity="0"/><stop offset=".04" class="stop"/><stop offset=".5" class="stop"/><stop offset="1" class="stop" stop-opacity="0"/>
+          </linearGradient>
+          <mask id="cut-wide" maskUnits="userSpaceOnUse" x="-80" y="-900" width="2800" height="1000">
+            <path fill="#fff" d="M-80-900h2800v1000h-2800z"/><use href="#sweep-wide" class="sweep" stroke="#000" stroke-width="9"/>
+          </mask>
+        </defs>
+        <g mask="url(#cut-wide)" fill="#fff"><use href="#wm-arc"/><use href="#wm-runner" x="493.4"/></g>
+        <use href="#sweep-wide" class="sweep" stroke="url(#glow-wide)" stroke-width="2.8"/>
+      </svg>
+      <svg class="wm wm-tall" viewBox="0 -104 833 243" aria-hidden="true" focusable="false">
+        <defs>
+          <path id="sweep-tall" pathLength="1" d="M-60-26.8A2300 2300 0 0 0 1000-254.8"/>
+          <linearGradient id="glow-tall" gradientUnits="userSpaceOnUse" x1="-60" x2="1000" y1="0" y2="0">
+            <stop offset="0" class="stop" stop-opacity="0"/><stop offset=".06" class="stop"/><stop offset=".7" class="stop"/><stop offset="1" class="stop" stop-opacity=".25"/>
+          </linearGradient>
+          <mask id="cut-tall" maskUnits="userSpaceOnUse" x="-80" y="-300" width="1200" height="460">
+            <path fill="#fff" d="M-80-300h1200v460h-1200z"/><use href="#sweep-tall" class="sweep" stroke="#000" stroke-width="9"/>
+          </mask>
+        </defs>
+        <g mask="url(#cut-tall)" fill="#fff"><use href="#wm-arc"/><use href="#wm-runner" y="135"/></g>
+        <use href="#sweep-tall" class="sweep" stroke="url(#glow-tall)" stroke-width="2.8"/>
+      </svg>
+    </h1>
+    <p class="status"><span>Loading</span> <span id="load-pct" class="num"></span></p>
+    <div class="actions">
+      <button class="btn primary" id="b-dare" data-act="challenge" hidden><span>Take the challenge</span><kbd>Space</kbd></button>
+      <button class="btn primary" id="b-launch" data-act="endless"><span>Launch</span><kbd>Space</kbd></button>
+      <button class="btn" id="b-daily" data-act="daily"><span>Daily run <span id="daily-n"></span></span></button>
+      <dl class="bests">
+        <div id="best-box" hidden><dt>Your best</dt><dd id="t-best" class="num"></dd></div>
+        <div id="today-box" hidden><dt>Best today</dt><dd id="t-today" class="num"></dd></div>
+      </dl>
+    </div>
+    <footer class="foot">
+      <ul class="legend" data-legend></ul>
+      <nav class="links" aria-label="Links">
+        <a data-link="coffee" target="_blank" rel="noopener"><svg class="icon"><use href="#i-cup"/></svg>Buy me a coffee</a>
+        <a data-link="x" target="_blank" rel="noopener"><svg class="icon"><use href="#i-x"/></svg><span data-handle></span></a>
+      </nav>
+    </footer>
+  </section>
+
+  <section class="screen" id="s-play" data-on="play" aria-label="Flight">
+    <div class="meter" aria-hidden="true">
+      <div class="dist"><span class="digits" id="digits"></span><span class="unit">m</span></div>
+      <div class="run-line" id="run-line"><i></i></div>
+      <div class="sub"><span id="h-sector"></span><span class="speed"><span id="h-speed" class="num">0</span> km/h</span></div>
+    </div>
+    <button class="round" id="b-pause" data-act="pause" aria-label="Pause"><svg class="icon"><use href="#i-pause"/></svg></button>
+    <div class="arc-gauge" id="gauge" aria-hidden="true">
+      <div class="fit" id="fit"><i class="mark l"></i><i class="mark r"></i><i class="bar" id="fit-bar"></i></div>
+      <svg viewBox="0 0 360 60" focusable="false">
+        <path class="g-back" d="M10 12A496.7 496.7 0 0 0 350 12"/>
+        <path class="g-track" d="M10 12A496.7 496.7 0 0 0 350 12"/>
+        <path class="g-tick" d="M10 7v10M350 7v10"/>
+        <path class="g-fill" id="g-left" pathLength="1" d="M180 42A496.7 496.7 0 0 1 10 12"/>
+        <path class="g-fill" id="g-right" pathLength="1" d="M180 42A496.7 496.7 0 0 0 350 12"/>
+        <path class="g-shield-glow" d="M8 21A505.7 505.7 0 0 0 352 21"/>
+        <path class="g-shield" d="M8 21A505.7 505.7 0 0 0 352 21"/>
+      </svg>
+      <div class="toasts" id="toasts"></div>
+    </div>
+    <p class="hint" id="hint"></p>
+    <div class="card" id="card"><h2 id="card-title"></h2><p id="card-line"></p></div>
+    <div id="touch">
+      <button class="pad-btn turn-l" data-turn="1" aria-label="Turn left"><svg><use href="#i-left"/></svg></button>
+      <button class="pad-btn turn-r" data-turn="-1" aria-label="Turn right"><svg><use href="#i-right"/></svg></button>
+      <button class="pad-btn flip" data-flip aria-label="Flip the ship on its side">Flip</button>
+    </div>
+  </section>
+
+  <section class="screen" id="s-pause" data-on="pause" aria-label="Paused">
+    <h2>Paused</h2>
+    <div class="actions">
+      <button class="btn primary" data-act="resume"><span>Resume</span><kbd>Esc</kbd></button>
+      <button class="btn" data-act="retry"><span>Start over</span></button>
+    </div>
+    <div class="more">
+      <button class="quiet" data-act="mute" aria-pressed="false"><svg class="icon"><use href="#i-sound"/></svg><span>Sound on</span></button>
+      <button class="quiet" data-act="home"><span>Title screen</span></button>
+    </div>
+    <ul class="legend" data-legend></ul>
+  </section>
+
+  <section class="screen" id="s-over" data-on="over" aria-label="Result">
+    <div class="over-main">
+      <p class="where"><span id="o-mode"></span><span id="o-sector"></span></p>
+      <p class="score"><span id="o-dist"></span><span class="unit">m</span></p>
+      <p class="verdict" id="o-verdict"></p>
+    </div>
+    <div class="track" id="track" aria-hidden="true">
+      <svg id="track-svg" focusable="false"><path class="t-base"/><path class="t-ticks"/><path class="t-run" pathLength="1"/><path class="t-marks"/></svg>
+      <span id="track-label"></span>
+    </div>
+    <dl class="stats">
+      <div><dt>Gaps threaded</dt><dd id="o-threads" class="num"></dd></div>
+      <div><dt>Perfect</dt><dd id="o-perfects" class="num"></dd></div>
+      <div><dt>Near misses</dt><dd id="o-grazes" class="num"></dd></div>
+      <div><dt>Top speed</dt><dd><span id="o-speed" class="num"></span> <small>km/h</small></dd></div>
+    </dl>
+    <div class="actions">
+      <button class="btn primary" id="b-again" data-act="retry"><span>Fly again</span><kbd>Space</kbd></button>
+      <a class="btn" id="b-post" target="_blank" rel="noopener"><svg class="icon"><use href="#i-x"/></svg><span>Post on X</span></a>
+      <button class="btn" id="b-copy" data-act="copy"><svg class="icon"><use href="#i-link"/></svg><span>Copy challenge link</span></button>
+      <button class="btn" id="b-save" data-act="picture"><svg class="icon"><use href="#i-image"/></svg><span>Save picture</span></button>
+    </div>
+    <input class="link-out" id="link-out" readonly hidden aria-label="Challenge link">
+    <footer class="foot">
+      <button class="quiet" data-act="home"><span>Title screen</span></button>
+      <p class="coffee">Arc Runner is free. Coffee keeps it flying. <a data-link="coffee" target="_blank" rel="noopener">Buy me a coffee</a></p>
+    </footer>
+  </section>
+
+  <dialog id="picture" aria-labelledby="pic-help">
+    <img id="pic-img" alt="Your result as a picture">
+    <div class="pic-row">
+      <p id="pic-help"></p>
+      <a class="btn" id="pic-down" download="arc-runner.png">Download</a>
+      <button class="btn primary" data-act="close">Done</button>
+    </div>
+  </dialog>
+
+  <p class="sr" id="live" aria-live="polite"></p>
+</div>
+
+<div id="nope" role="alert">
+  <p id="nope-text">Arc Runner draws with WebGL 2, and this browser has it switched off or does not have it. Turn on hardware acceleration in the browser settings, or open this page in a current Chrome, Edge, Firefox or Safari.</p>
+</div>
+<noscript><p class="noscript">Arc Runner is a game, so it needs JavaScript. Turn it on and reload to fly.</p></noscript>
+
+<script type="module" src="js/main.js" onerror="document.documentElement.classList.add('no-gl');document.getElementById('nope-text').textContent='Arc Runner could not load. Check your connection, then reload the page.'"></script>
+</body>
+</html>
