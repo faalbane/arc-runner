@@ -484,11 +484,12 @@ export class Bursts {
   shift(dz) { for (const m of [this.puffs, this.pieces]) { const a = m.userData.ib.array; for (let i = 2; i < a.length; i += 8) a[i] += dz; m.userData.ib.needsUpdate = true; } }
 }
 
-// The sky fills whatever the hull leaves open. In the Breach it holds a planet.
+// The sky fills whatever the hull leaves open: it is drawn last of all that is solid, so only what shows of it costs
+// anything. In the Breach it holds a planet.
 export function makeSky() {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
   const m = new THREE.Mesh(g, arcMaterial({
-    depthTest: false, depthWrite: false,
+    depthWrite: false,
     vertex: /* glsl */`in vec3 position; out vec3 vD;
       void main(){ vec4 p = inverse(projectionMatrix)*vec4(position.xy, 1., 1.); vD = transpose(mat3(viewMatrix))*(p.xyz/p.w); gl_Position = vec4(position.xy, 1., 1.); }`,
     fragment: /* glsl */`in vec3 vD;
@@ -521,6 +522,6 @@ export function makeSky() {
         }
         outColor = vec4(col, 1.);
       }` }));
-  m.frustumCulled = false; m.renderOrder = -10;
+  m.frustumCulled = false; m.renderOrder = 100;
   return m;
 }
