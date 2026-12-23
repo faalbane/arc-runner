@@ -149,7 +149,7 @@ export async function makeCard(frame, r) {
   if (r.escaped ? r.quicker : r.isBest) say(r.escaped ? 'Fastest yet' : 'New best', x + 22, top, font(500, 'normal', 32), accent);
 
   x = M;
-  const stats = [...(r.escaped ? [[ESCAPE, 'm']] : []), [r.threads, 'threaded'], [r.perfects, 'perfect'], [r.grazes, 'near misses'], [kmh(r.topSpeed), 'km/h']];
+  const stats = [...(r.escaped ? [[ESCAPE, 'm']] : []), [r.threads, 'threaded'], [r.perfects, 'perfect'], ...(r.escaped ? [] : [[r.grazes, 'near misses']]), [kmh(r.topSpeed), 'km/h']];
   for (const [n, label] of stats) {
     if (!n) continue;                                  // a short run has nothing to say about gaps
     x = say((n || 0).toLocaleString('en-US'), x, H - M, font(500, 'normal', 27));
