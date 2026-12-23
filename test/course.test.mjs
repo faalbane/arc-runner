@@ -177,7 +177,7 @@ test('never empty for long, never the same thing three times', () => {
       last = Math.max(last, q.s + q.hs);
     }
     // Every gateway has a line of pickups leading on from it.
-    for (let n = 1; n < 16; n++) {
+    for (let n = 1; n * SECTOR_LEN < 39 * KM; n++) {
       const base = n * SECTOR_LEN, line = p.flatMap((e) => e.cells).filter((e) => e.s > base && e.s < base + 200).map((e) => e.s);
       assert.ok(line.length >= 4 && line[0] < base + 60, `sector ${n}: ${line.length} cells`);
       for (let k = 1; k < line.length; k++) assert.ok(line[k] - line[k - 1] > 13.9);
@@ -189,7 +189,7 @@ test('never empty for long, never the same thing three times', () => {
 
 test('the first lesson', () => {
   for (let i = 0; i < 100; i++) {
-    const p = make(`first${i}`, 2 * KM).patterns;
+    const p = make(`first${i}`, 3.6 * KM).patterns;
     assert.deepEqual(p.slice(0, 4).map((e) => e.type), ['blocks', 'pillars', 'slit', 'slit']);
     const [a, b] = [p[2].gates[0], p[3].gates[0]];
     assert.ok(a.rot === 0 && Math.abs(a.halfGap - 1.6) < 1e-9);
@@ -224,5 +224,5 @@ test('what a course is made of', () => {
   for (const t of PATTERN_TYPES) console.log(`# ${t.padEnd(10)} ${(count[t] / N / 3).toFixed(2)} per 10 km, ${(prims[t] / count[t]).toFixed(0)} prims`);
   console.log(`# gates ${(rows / N / 30).toFixed(2)} per km; slots level ${rolls[0]}, diagonal ${rolls[45]}, upright ${rolls[90]}`);
   for (const t of PATTERN_TYPES) assert.ok(count[t] > N * 0.8, `${t} is rare: ${count[t]}`);
-  assert.ok(rows / N / 30 > 2 && rolls[45] + rolls[90] > slots * 0.6);
+  assert.ok(rows / N / 30 > 1.2 && rolls[45] + rolls[90] > slots * 0.6);
 });

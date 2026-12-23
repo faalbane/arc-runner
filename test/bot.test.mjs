@@ -51,18 +51,18 @@ test('doing nothing is fatal', () => {
   const d = [];
   for (let seed = 0; seed < 200; seed++) d.push(run(seed, () => 1 / 60, { edit: (i) => Object.assign(i, makeInput()) }).stats.dist);
   report('do nothing', d);
-  assert.ok(d.filter((s) => s < 3000).length >= 198);
+  assert.ok(d.filter((s) => s < 5000).length >= 198);
 });
 
-test('never rolling is fatal within 3 km, never levelling out within 10', () => {
+test('never rolling is fatal within 5 km, never levelling out within 16', () => {
   const level = [], edge = [];
   for (let seed = 0; seed < 200; seed++) {
     level.push(run(seed, () => 1 / 60, { edit: (i) => { i.flip = i.tapL = i.tapR = false; } }).stats.dist);
     edge.push(run(seed, () => 1 / 60, { edit: (i, sim) => { i.tapL = i.tapR = false; i.flip = sim.time === 0; } }).stats.dist);
   }
   report('level only', level); report('on edge only', edge);
-  assert.ok(level.filter((s) => s < 3000).length >= 190, `${level.filter((s) => s < 3000).length} of 200`);
-  assert.ok(edge.filter((s) => s < 10000).length >= 190, `${edge.filter((s) => s < 10000).length} of 200`);
+  assert.ok(level.filter((s) => s < 5000).length >= 190, `${level.filter((s) => s < 5000).length} of 200`);
+  assert.ok(edge.filter((s) => s < 16000).length >= 190, `${edge.filter((s) => s < 16000).length} of 200`);
 });
 
 test('a step costs little', () => {

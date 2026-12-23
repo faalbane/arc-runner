@@ -118,7 +118,7 @@ class Builder {
   constructor(course, type, rng, s0, lo, hi, easy) {
     this.course = course; this.path = course.path; this.type = type; this.rng = rng;
     this.s0 = s0; this.hi = hi; this.easy = easy;
-    this.v = speedAt(s0 + 500);                      // a little fast, so times err on the kind side
+    this.v = speedAt(s0 + 1300);                      // a little fast, so times err on the kind side
     this.d = difficultyAt(s0);
     this.info = sectorInfo(course.sectorAt(s0));
     this.looks = LOOKS[this.info.def.id];
@@ -473,7 +473,7 @@ function slit(b) {
 
 // A screw through the hull: each slot is an eighth further round than the last, on a gentle helix.
 function corkscrew(b) {
-  const { rng } = b, n = rng.int(4, 7), dir = rng.sign(), r = rng.range(2, 3.4), pace = b.gateTime(false) * 0.92;
+  const { rng } = b, n = rng.int(4, 7), dir = rng.sign(), r = rng.range(2, 3.4), pace = b.gateTime(false) * 0.95;
   const r0 = Math.round(b.course.roll / Q) * Q, c = b.hop(2, 7, 12, 5);
   let s = b.front;
   for (let i = 0; i < n; i++) {
@@ -771,7 +771,7 @@ export class Course {
   grow() {
     const n = this.sectorAt(this.end), base = n * SECTOR_LEN, hi = base + SECTOR_LEN - CLEAR_BEFORE;
     const lo = Math.max(base + CLEAR_AFTER, this.start + RUN_IN), s0 = Math.max(this.end, base);
-    const { def, lap } = sectorInfo(n), v = speedAt(s0 + 500);
+    const { def, lap } = sectorInfo(n), v = speedAt(s0 + 1300);
     const rng = new Rng(hashSeed(`${this.seed}/${this.count}`));
     const lesson = this.start === 0 && n === 0 ? LESSONS[this.count] : undefined;
     const runUp = lesson?.runUp ?? (this.blocked ? 1.3 : 1.15);
