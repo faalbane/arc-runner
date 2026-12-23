@@ -511,7 +511,7 @@ export class Cinema {
     const k = span(t, 7.45, T - 0.12), az = track([[CUT.rise - 0.4, 3.9], [CUT.rise, 3.75], [5.9, 2.55], [6.7, 0.62], [7.3, 0.06], [7.6, 0]], t), el = track([[CUT.rise, 0.52], [5.7, 0.30], [6.35, 0.40], [6.9, 0.20], [7.5, 0.18]], t);
     const kick = t > CUT.launch ? 7.5 * (t - CUT.launch) * exp(-(t - CUT.launch) * 3.4) * 2.7 * (1 - span(t, 7.7, T - 0.04)) : 0, d = track([[CUT.rise, 9.5], [6.0, 8.2], [6.8, 9.6], [7.4, 10]], t) + kick;
     const tall = max(0, 1 - camera.aspect / 1.2), wideness = 1 + 0.35 * tall;
-    const back = 9.8 - 0.9 * min(1, (V0 - 60) / 140) + tall * 1.6, up = 1.8 + tall * 0.8;        // placeCamera() in main.js
+    const back = 9.8 - 0.9 * min(1, (V0 - 60) / 200) + tall * 1.6, up = 1.8 + tall * 0.8;        // placeCamera() in main.js
     const ox = sin(az) * cos(el) * d * wideness, oy = sin(el) * d * wideness, oz = cos(az) * cos(el) * d * wideness;
     pos.set(a[0] + mix(ox, 0, k), a[1] + mix(oy, up, k), a[2] + mix(oz, back + kick, k)); const f = span(t, 6.1, 7.3);
     aim.set(a[0], a[1] + mix(0.1, 0.35, f), a[2] - 60 * f * f); if (tall > 0) aim.lerp(this.p.set(a[0], a[1], a[2]), min(1, 1.6 * tall) * (1 - span(t, 6.7, 7.4)));      // a narrow picture stays with the ship

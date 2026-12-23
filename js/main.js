@@ -87,7 +87,7 @@ function toTitle() {
   newDay(); state = 'title'; mode = 'endless';
   // The very first visit opens on the best view there is: the Breach, with the planet outside.
   begin((Math.random() * 2 ** 32) >>> 0, dev?.sector ?? (store.get('runs', 0) ? [5, 4, 1, 0, 2][(Math.random() * 5) | 0] : 5), { immortal: true });
-  ui.title({ best: store.get('best', 0), day: dayNo, dailyBest: dailyBest(), challenge }); ui.show('title'); audio.title(); titleCut = 0; input.enabled = false;
+  ui.title({ best: store.get('best', 0), day: dayNo, dailyBest: dailyBest(), challenge, fastest: store.get('escape', 0) }); ui.show('title'); audio.title(); titleCut = 0; input.enabled = false;
 }
 // From the title the run opens with the bomb. Trying again goes straight back to flying.
 function start(m = mode, { intro = state === 'title' && !dev?.bot && !dev?.sector } = {}) {
@@ -111,13 +111,14 @@ function bank() {
 }
 // Out! The scene plays, then the result.
 function escape() { bank(); state = 'outro'; input.enabled = false; ui.show('outro'); ui.hint(null); audio.scene?.('outro'); cinema.play('outro', sim); }
-function sceneOver() { const was = cinema.active; cinema.end(); if (was === 'intro') { cam.snap = true; launch(); } else finish(); }
+// The outro stays on as the living background of the result; begin() ends it.
+function sceneOver() { if (cinema.active === 'intro') { cinema.end(); cam.snap = true; launch(); } else if (state === 'outro') finish(); }
 function finish() {
   state = 'over'; input.enabled = false;
   const st = sim.stats, dist = Math.floor(st.dist), prev = bestNow, isBest = dist > prev;
   store.set('runs', store.get('runs', 0) + 1);
   const fastest = store.get('escape', 0), quicker = sim.escaped && !(fastest > 0 && fastest <= sim.time); if (quicker) store.set('escape', sim.time);
-  lastResult = { mode, dist, escaped: sim.escaped, fire: sim.caught === true, fastest: quicker ? sim.time : fastest, firstOut: sim.escaped && !fastest, quicker, best: Math.max(prev, dist), isBest: isBest && prev > 0, sectorTitle: sectorInfo(sim.course.sectorAt(st.dist)).title, threads: st.threads, perfects: st.perfects, grazes: st.grazes, topSpeed: st.topSpeed, time: sim.time, seed, day: dayNo, challenge: mode === 'challenge' ? challenge : null };
+  lastResult = { mode, dist, escaped: sim.escaped, fire: sim.caught === true, look: sim.look, fastest: quicker ? sim.time : fastest, firstOut: sim.escaped && !fastest, quicker, best: Math.max(prev, dist), isBest: isBest && prev > 0, sectorTitle: sectorInfo(sim.course.sectorAt(st.dist)).title, threads: st.threads, perfects: st.perfects, grazes: st.grazes, topSpeed: st.topSpeed, time: sim.time, seed, day: dayNo, challenge: mode === 'challenge' ? challenge : null };
   ui.show('over'); ui.over(lastResult); audio.endRun();
 }
 function pause() { if (state !== 'play' || !sim.alive) return; state = 'pause'; bank(); input.enabled = false; ui.show('pause'); audio.suspend(); }
@@ -163,7 +164,7 @@ function react(ev) {
     case 'boost': if (ev.on) { hinted.boosted(); shake = Math.max(shake, 0.3); buzz(18); } break;
     case 'escape': escape(); break;
     case 'milestone': ui.milestone?.(ev.dist); break;
-    case 'crash': if (ev.look === 'blast') sim.caught = true; bank(); if (!heroAt) snap(); ship.explode(ev.nx, ev.ny); shake = 2.4; flash(0.9, HOT); overAt = clock + 1.35; ui.hint(null); buzz([90, 40, 160]); break;
+    case 'crash': sim.look = ev.look; if (ev.look === 'blast') sim.caught = true; bank(); if (!heroAt) snap(); ship.explode(ev.nx, ev.ny); shake = 2.4; flash(0.9, HOT); overAt = clock + 1.35; ui.hint(null); buzz([90, 40, 160]); break;
   }
 }
 const HOT = [1, 0.72, 0.42], COOL = [0.8, 0.92, 1];
@@ -187,8 +188,9 @@ function placeCamera(dt) {
   camera.fov = Math.min(104, Math.max(cam.fov, THREE.MathUtils.radToDeg(need)));
   shake = Math.max(0, shake - dt * 2.6); const amp = (reduced ? 0.15 : 1) * (shake * shake * 0.16 + q * 0.012 + s.boost * 0.016 + sim.danger * sim.danger * 0.07), t = clock * 34;
   const back = 9.8 - 0.9 * q + 1.3 * s.boost + portrait * 1.6, up = 1.8 + portrait * 0.8;
-  cam.p.set(cam.x * 0.985 + Math.sin(t * 1.3) * amp, cam.y * 0.985 + up + Math.sin(t * 1.7 + 2) * amp, z + back);
-  cam.t.set(cam.x * 0.94 + s.vx * 0.05, cam.y * 0.94 + 0.35 + s.vy * 0.04, z - 60);
+  // Straight along the course, wherever across the hall the ship is.
+  cam.p.set(cam.x + Math.sin(t * 1.3) * amp, cam.y * 0.985 + up + Math.sin(t * 1.7 + 2) * amp, z + back);
+  cam.t.set(cam.x + s.vx * 0.05, cam.y * 0.94 + 0.35 + s.vy * 0.04, z - 60);
   camera.position.copy(cam.p); if (sim.alive) threadCamera(s.s - back); camera.up.set(Math.sin(-cam.roll), Math.cos(cam.roll), 0); camera.lookAt(cam.t);
 }
 // Title: slow shots around the demo flight, always looking up the course so the scale shows.
@@ -224,6 +226,15 @@ function threadCamera(camS, inset = 0.25) {
 }
 const smooth01 = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 
+// Explosions far off in the hull: heard late and low, and felt when they are near.
+function far() {
+  for (const e of world.events) {
+    const d = Math.hypot(e.x - sim.ship.x, e.y, e.s - sim.ship.s);
+    if (state === 'play') { audio.handle({ ...e, x: e.x - sim.ship.x, size: e.size * Math.min(1, 300 / (d + 60)) }); if (d < 260) shake = Math.max(shake, 0.5 * (1 - d / 260)); }
+  }
+  world.events.length = 0;
+}
+
 // ---- the frame -------------------------------------------------------------------------------------------
 let last = 0; const vp = new THREE.Vector3(), idle = { mode: 'stick', ax: 0, ay: 0, rollHold: 0 };
 function tick(now) {
@@ -248,7 +259,7 @@ function frame(dt) {
   U.uBend.value.set(2.6e-5 * Math.sin(s.s / 1500) + 1.4e-5 * Math.sin(s.s / 610 + 1), 2.2e-5 + 2.2e-5 * Math.sin(s.s / 1900 + 0.6));
   U.uBoom.value.w = Math.max(0, U.uBoom.value.w); U.uBoost.value = s.boost;
   if (!cinema.active) { U.uFire.value = damp(U.uFire.value, sim.alive ? sim.danger : sim.caught ? 1 : 0, 5, dt); cinema.tidy(sim); }
-  world.update(gdt, seen); U.uShip.value.set(s.x, s.y, -(s.s - U.uBase.value));
+  world.update(gdt, seen); far(); U.uShip.value.set(s.x, s.y, -(s.s - U.uBase.value));
   U.uHead.value = damp(U.uHead.value, sim.alive ? 1 : 0, 8, dt);
   ship.update(gdt, seen, U); fx.update(gdt, seen, U); if (!cinema.active) placeCamera(dt); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
 

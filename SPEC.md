@@ -54,7 +54,7 @@ huge and physical. Wall to wall it is a real place: cathedral-wide decks, 368 m 
 - **The ship is smaller**: SHIP 1.25 x 0.22 x 1.45 half sizes. Slot sizes follow from SHIP, so a level wing never fits an upright slot.
 
 New in sim: `ship.cruise, ship.boost (0..1), fuel (0..1), boosting, dry, lead (m), danger (0..1, over 0 when lead < BLAST.near), escaped`;
-`sim.caught` is set by main when the fire took the ship. Events: `boost {on}`, `empty`, `danger {on}`, `escape`, `milestone {dist}`,
+`sim.caught` is set by main when the fire took the ship. Gates and patterns carry `lane`; events also: `scrape {side,x,y}`, `cell` has `id`. Events: `boost {on}`, `empty`, `danger {on}`, `escape`, `milestone {dist}`,
 and `crash` with `look: 'blast'` when the fire catches up. `nextGate` only looks within 30 m to either side.
 Uniforms (glsl.js): `uFire` (light of the fire from behind, 0..1), `uAlarm` (pulse of the emergency lighting, 0..1), `uBoost`.
 
@@ -67,7 +67,9 @@ Audio additions: `audio.scene('intro'|'outro')`, `audio.cue(name)` for moments i
 Lines (js/radio.js, files in voice/): `drop, hit, out, behind, shield, km10, km25, km50, km75, km90, exit, clear, lost1, lost2, again`.
 UI additions: screens `intro` and `outro` (caption and a Skip hint only), `ui.caption(text, seconds)`, `ui.milestone(dist)`, hint `boost`,
 `hud()` also gets `fuel, boosting, dry, lead, danger`; result also has `escaped, fire, fastest, firstOut, quicker`.
-`input.sample(dt, sim, camera)`; the struct has `boost`.
+`input.sample(dt, sim, camera)`; the struct has `boost`, and the mode is always 'stick': the mouse flies the ship where it points.
+`world.events`: `{ type: 'burst', x, y, s, size }`, far explosions, read and cleared by main each frame. `ship.SCALE`, `post.aim = { at, blur }`,
+and `actor.scene = { wind, still, motes, heat, light(U) }` serve the scenes. The outro keeps drawing behind the result until `end()`.
 
 ## Space
 Course space: `s` forward metres, `x` right, `y` up. Render space: X=x, Y=y, Z = -(s - U.uBase.value).
@@ -80,7 +82,7 @@ The ship is symmetric under a half turn: compare rolls modulo PI.
 | config.js, rng.js, sectors.js | constants, seeded RNG, palettes | yes |
 | collide.js, course.js, sim.js, bot.js | game rules | yes |
 | glsl.js | shared uniforms `U`, `arcMaterial()`, lighting | no |
-| textures.js, world.js, post.js, main.js | hull rendering, scenery, post, loop | no |
+| textures.js, hull.js, world.js, scenes.js, post.js, main.js | hull rendering, obstacles, scenery per sector, post, loop | no |
 | cinema.js | the bomb and the escape: sets, camera, actors | no |
 | ship.js, fx.js | ship model, trails, shield, explosion, sparks, speed streaks | no |
 | audio.js, radio.js | all sound, synthesised, and the recorded radio voice | no |

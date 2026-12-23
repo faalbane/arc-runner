@@ -817,7 +817,7 @@ export class ShipView {
     this.body.position.set(p.x, p.y, z);
     this.body.rotation.set(p.pitch, p.yaw, p.roll);
 
-    const speed01 = clamp01((speed - 60) / 140);
+    const speed01 = clamp01((speed - 60) / 200);
     u.uThrust.value += (0.25 + 0.75 * speed01 - u.uThrust.value) * (this.fresh ? 1 : ease(dt, 0.25));
     if (sim.dry && !this.dry) u.uCough.value = 1;              // the tank ran dry: the engines choke before they settle
     this.dry = sim.dry; u.uCough.value = sim.dry ? max(0, u.uCough.value - dt / 0.9) : u.uCough.value * exp(-dt * 12);
