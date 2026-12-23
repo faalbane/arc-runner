@@ -2,143 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Arc Pilot: players</title>
-<meta name="description" content="How many people play Arc Pilot, day by day.">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Arc Pilot</title>
+<meta name="description" content="You dropped a bomb in the reactor of a ship the size of a world. Now get out: 100,000 metres at full speed, on your wingtip, with the fire behind you. Free, in your browser.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#05090d">
-<meta name="color-scheme" content="dark">
-<meta name="robots" content="noindex">
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<style>
-  @font-face { font-family: Saira; src: url(fonts/saira.woff2) format('woff2'); font-weight: 100 900; font-stretch: 50% 125%; font-display: swap; }
-  :root {
-    color-scheme: dark;
-    --surface: #05090d; --ink: #fff; --dim: rgba(255, 255, 255, .7); --grid: #1b2126; --axis: #3a4249;
-    --new: #338ced; --back: #e76624;            /* checked against this surface, also for colour-blind eyes */
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: var(--surface); color: var(--ink); font: 400 17px/1.45 Saira, system-ui, sans-serif; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
-  main { max-width: 940px; margin: 0 auto; padding: clamp(28px, 6vw, 72px) max(20px, env(safe-area-inset-right)) 64px max(20px, env(safe-area-inset-left)); }
-  h1 { font-size: 17px; font-weight: 600; }
-  h1 a { color: inherit; text-underline-offset: .2em; }
-  h2 { font-size: 21px; font-weight: 600; line-height: 1.25; }
-  .hero { margin: clamp(22px, 4vw, 40px) 0 6px; font-size: clamp(76px, 15vw, 140px); font-weight: 300; line-height: .95; letter-spacing: -.02em; }
-  .under { color: var(--dim); max-width: 34em; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 22px 28px; margin: clamp(30px, 5vw, 52px) 0; }
-  .tiles dt { color: var(--dim); font-size: 15px; }
-  .tiles dd { font-size: 34px; font-weight: 500; line-height: 1.15; }
-  .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px; margin-bottom: 12px; }
-  .legend { display: flex; gap: 18px; color: var(--dim); font-size: 15px; list-style: none; }
-  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 7px; }
-  #plot { position: relative; }
-  #plot svg { display: block; width: 100%; overflow: visible; outline-offset: 6px; }
-  #plot text { font-size: 13px; fill: var(--dim); font-variant-numeric: tabular-nums; }
-  .slot rect.hit { fill: transparent; }
-  .slot.on .bar { filter: brightness(1.25); }
-  #tip { position: absolute; z-index: 2; pointer-events: none; padding: 9px 13px; border-radius: 8px; background: #131a20; box-shadow: 0 0 0 1px rgba(255, 255, 255, .14); font-size: 14px; line-height: 1.5; white-space: nowrap; }
-  #tip b { font-weight: 600; }
-  #tip span { color: var(--dim); }
-  #tip i { display: inline-block; width: 12px; height: 2px; vertical-align: middle; margin-right: 7px; }
-  details { margin-top: 26px; }
-  summary { cursor: pointer; width: fit-content; }
-  .scroll { overflow-x: auto; }
-  table { border-collapse: collapse; margin-top: 12px; font-size: 15px; font-variant-numeric: tabular-nums; }
-  th, td { padding: 7px 22px 7px 0; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
-  th { color: var(--dim); font-weight: 400; }
-  th:first-child, td:first-child { text-align: left; }
-  footer { margin-top: 48px; color: var(--dim); font-size: 15px; max-width: 46em; }
-  footer p + p { margin-top: 10px; }
-  a { color: inherit; text-underline-offset: .2em; }
-  :focus-visible { outline: 2px solid var(--new); outline-offset: 3px; border-radius: 3px; }
-</style>
+<!-- Arc Runner is called Arc Pilot now and has moved. Links go on working, challenges too. -->
+<link rel="canonical" href="https://faalbane.github.io/arc-pilot/stats.html">
+<script>location.replace('../arc-pilot/stats.html' + location.search + location.hash);</script>
+<noscript><meta http-equiv="refresh" content="0; url=../arc-pilot/stats.html"></noscript>
+<style>body { margin: 0; padding: 12vh 24px; background: #05090d; color: #fff; font: 20px/1.5 system-ui, sans-serif; } a { color: inherit; }</style>
 </head>
 <body>
-<main>
-  <h1><a href="./">Arc Pilot</a>, the players</h1>
-  <p class="hero" id="hero" aria-describedby="under">&nbsp;</p>
-  <p class="under" id="under" role="status">Asking GitHub for the numbers.</p>
-
-  <div id="all" hidden>
-    <dl class="tiles" id="tiles"></dl>
-    <section aria-labelledby="chart">
-      <div class="head"><h2 id="chart">Players per day</h2>
-        <ul class="legend"><li><i style="background: var(--new)"></i>New</li><li><i style="background: var(--back)"></i>Returning</li></ul></div>
-      <div id="plot"></div>
-      <details><summary>The same as a table</summary><div class="scroll"><table id="table"></table></div></details>
-    </section>
-  </div>
-
-  <footer>
-    <p>GitHub's numbers are about ten minutes behind. A player counts once a day, and each phone or computer counts as one player. The real number is a little higher: GitHub counts people who share an internet connection only once in about ten minutes, and some never reach it.</p>
-    <p>Nothing is known about anybody: no cookies, no identifiers. The game asks GitHub for a tiny file, and <a id="source" href="https://github.com/faalbane/arc-runner/releases/tag/counter">GitHub counts how often that happens</a>.</p>
-  </footer>
-</main>
-
-<script type="module">
-import { readCounter } from './js/counter.js';
-import { LINKS } from './js/config.js';
-
-const $ = (id) => document.getElementById(id), sum = (n) => n.reduce((a, b) => a + b, 0), num = (n) => n.toLocaleString('en-US');
-const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.append(...kids); return e; };
-const svg = (tag, attrs = {}, ...kids) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.append(...kids); return e; };
-const date = (day, style) => new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', ...style });
-const fresh = (n) => n[0] + n[1], back = (n) => n[2] + n[3], phones = (n) => n[0] + n[2];
-const share = (part, whole) => (whole ? Math.round((part / whole) * 100) + '%' : 'none yet');
-const now = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York' }).format(new Date());      // days change at midnight in New York, as in the nightly job
-
-function show(release) {
-  const { days, total, since } = readCounter(release), list = [...days];
-  const last = list.find((d) => d.day === now); if (last) last.n = last.n.map((n, i) => n + since[i]); else list.push({ day: now, n: since });
-  const all = sum(total), first = (release.published_at || release.created_at).slice(0, 10);
-  $('hero').textContent = num(fresh(total));
-  $('under').textContent = `new ${fresh(total) === 1 ? 'player' : 'players'} since ${date(first, { month: 'long', day: 'numeric', year: 'numeric' })}`;
-  // Days without a line in the table were empty, or run into the next one.
-  const byDay = new Map(list.map((d) => [d.day, d.n])), shown = [];
-  for (let t = Date.parse(now + 'T12:00:00Z'), i = 0; i < 30; i++, t -= 864e5) { const day = new Date(t).toISOString().slice(0, 10); if (day < list[0].day && i > 6) break; shown.unshift({ day, n: byDay.get(day) || [0, 0, 0, 0] }); }
-  const yesterday = shown.at(-2).n, week = shown.slice(-7).reduce((s, d) => s + sum(d.n), 0);
-  for (const [name, value] of [['Today', num(sum(shown.at(-1).n))], ['Yesterday', num(sum(yesterday))], ['Last 7 days', num(week)], ['Returning players', share(back(total), all)], ['On a phone', share(phones(total), all)]]) $('tiles').append(el('div', {}, el('dt', {}, name), el('dd', {}, value)));
-  $('all').hidden = false;
-  draw(shown); new ResizeObserver(() => draw(shown)).observe($('plot'));
-  $('table').append(el('tr', {}, ...['Day', 'Players', 'New', 'Returning', 'On a phone'].map((t) => el('th', { scope: 'col' }, t))),
-    ...[...list].reverse().map(({ day, n }) => el('tr', {}, ...[date(day, { month: 'short', day: 'numeric', year: 'numeric' }), num(sum(n)), num(fresh(n)), num(back(n)), num(phones(n))].map((t) => el('td', {}, t)))));
-}
-
-let width = 0;
-function draw(days) {
-  const box = $('plot'), W = box.clientWidth; if (W === width) return; width = W; box.replaceChildren();
-  const most = Math.max(4, ...days.map((d) => sum(d.n))), step = [1, 2, 5].flatMap((k) => [...Array(8)].map((_, e) => k * 10 ** e)).sort((a, b) => a - b).find((s) => most / s <= 4), top = Math.ceil(most / step) * step;
-  const L = 14 + String(num(top)).length * 7, H = 240, B = 26, w = (W - L) / days.length, bar = Math.min(24, Math.max(3, w - (w > 12 ? 6 : 2))), y = (v) => 12 + (H - 12) * (1 - v / top);
-  const s = svg('svg', { height: H + B, viewBox: `0 0 ${W} ${H + B}`, role: 'img', tabindex: 0, 'aria-label': `Players per day, ${days.length} days, ${num(sum(days.at(-1).n))} today. All values are in the table below.` });
-  for (let v = 0; v <= top; v += step) s.append(svg('line', { x1: L, x2: W, y1: y(v), y2: y(v), stroke: v ? 'var(--grid)' : 'var(--axis)' }), svg('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, num(v)));
-  const tip = el('div', { id: 'tip', hidden: '' }), every = Math.max(1, Math.ceil(58 / w)), slots = [];
-  days.forEach(({ day, n }, i) => {
-    const x = L + w * i + (w - bar) / 2, a = fresh(n), b = back(n), g = svg('g', { class: 'slot' });
-    const piece = (lo, hi, fill, end) => { const y0 = y(lo) - (lo ? 2 : 0), y1 = y(hi), h = y0 - y1, r = end ? Math.min(4, bar / 2, Math.max(0, h)) : 0; if (h > 0) g.append(svg('path', { class: 'bar', fill, d: `M${x} ${y0}V${y1 + r}q0 ${-r} ${r} ${-r}h${bar - 2 * r}q${r} 0 ${r} ${r}V${y0}z` })); };
-    if (a) piece(0, a, 'var(--new)', !b); if (b) piece(a, a + b, 'var(--back)', true);
-    g.append(svg('rect', { class: 'hit', x: L + w * i, y: 0, width: w, height: H })); s.append(g); slots.push(g);
-    if ((days.length - 1 - i) % every === 0) s.append(svg('text', { x: Math.min(W - 18, L + w * (i + 0.5)), y: H + 19, 'text-anchor': 'middle' }, date(day, { month: 'short', day: 'numeric' })));
-  });
-  let at = -1;
-  const point = (i) => {
-    slots[at]?.classList.remove('on'); at = i; tip.hidden = i < 0; if (i < 0) return;
-    const { day, n } = days[i]; slots[i].classList.add('on');
-    const line = (colour, value, name) => { const k = el('i'); k.style.background = colour; return el('div', {}, k, el('b', {}, num(value)), ' ', el('span', {}, name)); };
-    tip.replaceChildren(el('span', {}, date(day, { weekday: 'long', month: 'long', day: 'numeric' })), line('transparent', sum(n), sum(n) === 1 ? 'player' : 'players'), line('var(--new)', fresh(n), 'new'), line('var(--back)', back(n), 'returning'), line('transparent', phones(n), 'on a phone'));
-    const wide = tip.offsetWidth, right = L + w * (i + 1) + 8; tip.style.left = Math.max(0, right + wide <= W ? right : right - 16 - w - wide) + 'px'; tip.style.top = Math.min(H - tip.offsetHeight, Math.max(0, y(sum(n)) - 8)) + 'px';      // beside its bar, not over it
-  };
-  s.addEventListener('pointermove', (e) => { const i = Math.floor((e.clientX - s.getBoundingClientRect().left - L) / w); if (i !== at) point(i >= 0 && i < days.length ? i : -1); });
-  s.addEventListener('pointerleave', () => point(-1)); s.addEventListener('focus', () => { if (s.matches(':focus-visible')) point(days.length - 1); }); s.addEventListener('blur', () => point(-1));
-  s.addEventListener('keydown', (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); point(Math.max(0, Math.min(days.length - 1, at + d))); } });
-  box.append(s, tip);
-}
-
-const [, owner, repo] = new URL(LINKS.counter).pathname.split('/'), said = (text) => { $('under').textContent = text; };
-const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/tags/counter`, { headers: { accept: 'application/vnd.github+json' } }).catch(() => null);
-if (!r) said('GitHub could not be reached. Check your connection and try again.');
-else if (r.status === 404) said('The counter has not been started yet.');
-else if (r.status === 403 || r.status === 429) said('GitHub shows these numbers only 60 times an hour to one connection. Try again a little later.');
-else if (!r.ok) said('GitHub did not answer as it should. Try again later.');
-else show(await r.json());
-</script>
+<p>Arc Runner is called Arc Pilot now, and it has moved. <a href="../arc-pilot/stats.html">Go there</a></p>
 </body>
 </html>
