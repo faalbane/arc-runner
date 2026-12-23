@@ -18,6 +18,7 @@ const POINT = {
   lead: 0.1,           // seconds: the pointer's own speed counts this much, which makes up for the weight of the ship
   depth: 0.8,          // seconds ahead at which the pointer's line meets the ship's, when there is no gate to meet at
   least: 0.4,          // and never nearer than this, or the last metres before a gate would be all nerves
+  pull: 0.4, reach: 4, // a gap draws the pointer in by up to this share, from this many metres away: 0.45 m at most
 };
 // Touch: a stick that starts wherever the thumb lands, and also answers to the thumb's own motion.
 const THUMB = { full: 64, rest: 4, curve: 1.2, share: 0.09 };       // px, px, power, metres of flight per px of thumb
@@ -51,7 +52,12 @@ export function pointStick(camera, cx, cy, w, h, sim, st, dt, out) {
   const want = far < 2.5 ? Math.max(far, POINT.least) : POINT.depth;
   st.depth = st.depth ? st.depth + (want - st.depth) * (1 - Math.exp(-dt * 12)) : want;
   const D = st.depth * v;
-  const kx = (p.x + sx * (D + CAM_BACK) - ship.x) / D, ky = (p.y + sy * (D + CAM_BACK) - ship.y) / D;
+  let kx = (p.x + sx * (D + CAM_BACK) - ship.x) / D, ky = (p.y + sy * (D + CAM_BACK) - ship.y) / D;
+  if (far < 1.2) {
+    const d = far * v + CAM_BACK, c = Math.cos(g.rot), s = Math.sin(g.rot), X = p.x + sx * d - g.x, Y = p.y + sy * d - g.y;
+    const off = Y * c - X * s, q = off / POINT.reach;
+    if (Math.abs(q) < 1 && Math.abs(X * c + Y * s) < g.halfLen + 1) { const k = POINT.pull * (1 - q * q) ** 2 * off / D; kx += k * s; ky -= k * c; }
+  }
 
   // From an angle to a share of the top sideways speed.
   const px = v / max / (h / 2 / t);                         // what one pixel is worth
