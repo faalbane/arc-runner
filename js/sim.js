@@ -1,6 +1,6 @@
 // One run: flight, collisions, scoring. Pure: Node and browser. Everything advances in short sub-steps,
 // so the result hardly depends on the frame rate.
-import { SHIP, BOUNDS, STEER, ROLL, ARC, BOOST, BLAST, ESCAPE, VIEW_AHEAD, VIEW_BEHIND, speedAt, lateralMax } from './config.js';
+import { SHIP, LANE, BOUNDS, STEER, ROLL, ARC, BOOST, BLAST, ESCAPE, VIEW_AHEAD, VIEW_BEHIND, speedAt, lateralMax } from './config.js';
 import { Course, difficultyAt } from './course.js';
 import { primClearance, rollDiff, reachS } from './collide.js';
 
@@ -16,18 +16,19 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const num = (v, d) => (Number.isFinite(v) ? v : d);
 const NO_INPUT = { mode: 'stick', px: 0, py: 0, ax: 0, ay: 0, rollHold: 0, tapL: false, tapR: false, flip: false, boost: false };
 const MILES = [10000, 25000, 50000, 75000, 90000, 98800];
-const AHEAD = 30;                       // metres to either side in which a gate counts as the next one
+const ASIDE = 30;                       // metres to either side in which a gate of another lane still counts
 const DEARER = 0.5;                     // each shield takes this much more charge than the one before
 const GRACE = { out: 0.3, look: 0.6, most: 2.6 };   // seconds, see immunity()
 
 export class Sim {
-  constructor({ seed = 1, startSector = 0, immortal = false, assist = true } = {}) {
+  // lane: where the run begins, and the lane a bot flies.
+  constructor({ seed = 1, startSector = 0, immortal = false, assist = true, lane = 0 } = {}) {
     this.course = new Course(seed, { startSector });
-    this.immortal = immortal; this.assist = assist;
+    this.immortal = immortal; this.assist = assist; this.lane = lane;
     this.alive = true; this.time = 0; this.hits = 0;
     const s = this.course.start;
     // rollTo: the roll the ship is turning to. Collisions use roll; bank is only for show.
-    this.ship = { s, x: 0, y: 0, vx: 0, vy: 0, roll: 0, rollVel: 0, rollTo: 0, bank: 0, speed: speedAt(s), cruise: speedAt(s), boost: 0, invuln: 0 };
+    this.ship = { s, x: lane * LANE, y: 0, vx: 0, vy: 0, roll: 0, rollVel: 0, rollTo: 0, bank: 0, speed: speedAt(s), cruise: speedAt(s), boost: 0, invuln: 0 };
     this.fuel = 1; this.boosting = false; this.dry = false;      // dry: ran out while the button was down
     this.lead = BLAST.lead; this.danger = 0; this.escaped = false;
     this.arc = 0; this.shield = false; this.shields = 0;
@@ -49,7 +50,7 @@ export class Sim {
     this.time += dt;
     if (!this.alive) { this.drift(dt); return; }
 
-    course.extend(ship.s + VIEW_AHEAD + 300);
+    course.extend(ship.s + VIEW_AHEAD + 300, 2);       // a little per step, far ahead: no hitch
     course.prune(ship.s - VIEW_BEHIND - 40);
     input = this.tidy(input);
     this.taps(input);
@@ -284,7 +285,7 @@ export class Sim {
         c.taken = true;
         stats.cells++;
         this.refuel(BOOST.cell);
-        this.events.push({ type: 'cell', x: c.x, y: c.y, s: c.s });
+        this.events.push({ type: 'cell', id: c.id, x: c.x, y: c.y, s: c.s });
       }
     }
   }
@@ -358,16 +359,19 @@ export class Sim {
     ship.speed *= k; ship.vx *= k; ship.vy *= k; ship.rollVel *= k; ship.bank *= k;
   }
 
-  // The nearest gate ahead; of several side by side, the one most in line with the ship.
+  // The nearest gate ahead that has to do with the ship: one in its lane, or not far to the side. Of several
+  // at the same distance, the one most in line with the ship.
   findGate() {
-    const { ship } = this;
+    const { ship } = this, lane = Math.round(ship.x / LANE);
     let best = null, off = 0;
     for (const p of this.course.patterns) {
       if (best !== null && p.s0 > best.s) break;
       for (const g of p.gates) {
         if (g.s <= ship.s || (best !== null && g.s > best.s + 0.01)) continue;
-        if (Math.abs(g.x - ship.x) > AHEAD) continue;       // another lane's business
-        const o = Math.abs((ship.y - g.y) * Math.cos(g.rot) - (ship.x - g.x) * Math.sin(g.rot));
+        const dx = ship.x - g.x, dy = ship.y - g.y;
+        if (g.lane !== lane && Math.abs(dx) > ASIDE) continue;
+        const c = Math.cos(g.rot), n = Math.sin(g.rot);
+        const o = Math.abs(dy * c - dx * n) + Math.max(0, Math.abs(dx * c + dy * n) - g.halfLen);
         if (best === null || g.s < best.s - 0.01 || o < off) { best = g; off = o; }
       }
     }

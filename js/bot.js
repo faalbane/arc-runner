@@ -10,20 +10,20 @@ const ACC = STEER.tau / STEER.pointGain;        // and it takes this much per un
 const a = { x: 0, y: 0, roll: 0 }, b = { x: 0, y: 0, roll: 0 }, c = { x: 0, y: 0, roll: 0 };
 
 export function makeInput() {
-  return { mode: 'point', px: 0, py: 0, ax: 0, ay: 0, rollHold: 0, tapL: false, tapR: false, flip: false };
+  return { mode: 'point', px: 0, py: 0, ax: 0, ay: 0, rollHold: 0, tapL: false, tapR: false, flip: false, boost: false };
 }
 
 export function botInput(sim, out = makeInput()) {
-  const { ship, course } = sim, v = ship.speed;
+  const { ship, course, lane } = sim, v = ship.speed;
   // Aim where the path will be, and lead its curves as a practised hand does.
   const e = v * 0.03, s = ship.s + v / 120;
-  course.pathAt(s - e, a); course.pathAt(s, b); course.pathAt(s + e, c);
+  course.pathAt(s - e, a, lane); course.pathAt(s, b, lane); course.pathAt(s + e, c, lane);
   const lead = (p, q, r) => q + (r - p) / 0.06 * LAG + (r - 2 * q + p) / 0.0009 * ACC;
   out.mode = 'point';
   out.px = lead(a.x, b.x, c.x); out.py = lead(a.y, b.y, c.y);
 
   // Roll with the path, a touch early, one press per frame.
-  course.pathAt(ship.s + v * 0.1, a);
+  course.pathAt(ship.s + v * 0.1, a, lane);
   const diff = Math.round(rollDiff(a.roll, ship.rollTo) / ROLL.detent);
   out.flip = Math.abs(diff) === 2; out.tapL = diff === 1; out.tapR = diff === -1;
   out.rollHold = 0; out.ax = out.ay = 0;
