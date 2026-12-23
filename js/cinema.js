@@ -5,7 +5,7 @@ import { arcMaterial, U, setPalette } from './glsl.js';
 import { Pool, Shafts } from './hull.js';
 import { LAYER } from './textures.js';
 import { Rng } from './rng.js';
-import { ESCAPE, SPEED } from './config.js';
+import { SPEED } from './config.js';
 
 const { sin, cos, min, max, abs, PI, exp, sqrt, atan2, hypot } = Math, TAU = PI * 2;
 const clamp01 = (v) => min(1, max(0, v)), mix = (a, b, t) => a + (b - a) * t;
@@ -27,10 +27,10 @@ function track(keys, t) {
 const S = {
   uCoreP: { value: new THREE.Vector3() }, uCoreC: { value: new THREE.Vector3() }, uCoreR: { value: 34 }, uGlow: { value: 1.5 },
   uAirC: { value: new THREE.Vector3() }, uAirD: { value: 0.001 }, uFlameC: { value: new THREE.Vector3() }, uFlame: { value: new THREE.Vector2(-1e4, 60) },
-  uRage: { value: 0 }, uWave: { value: -1e4 }, uTear: { value: 0 }, uPower: { value: 1 }, uClock: { value: 0 },
+  uRage: { value: 0 }, uWave: { value: -1e4 }, uTear: { value: 0 }, uPower: { value: 1 }, uClock: { value: 0 }, uFront: { value: -1 }, uMouth: { value: -1 },
 };
 const AIR = /* glsl */`
-  uniform vec3 uCoreP, uCoreC, uAirC, uFlameC; uniform float uCoreR, uGlow, uAirD, uRage, uWave, uPower, uClock; uniform vec2 uFlame;
+  uniform vec3 uCoreP, uCoreC, uAirC, uFlameC; uniform float uCoreR, uGlow, uAirD, uRage, uWave, uPower, uClock, uFront, uMouth, uTear; uniform vec2 uFlame;
   // Light scattered towards the camera on the way to w: a point light in thin air has a closed form.
   vec3 airLight(vec3 w){
     vec3 v = w - cameraPosition; float d = max(length(v), .01); v /= d;
@@ -85,7 +85,14 @@ const SET_FRAG = /* glsl */`
   in vec3 vW, vN, vT, vB; in vec2 vUv; in float vEdge; flat in vec4 vC; flat in vec3 vD;
   void main(){
     float hit = smoothstep(uWave + 4., uWave - 4., vW.y);        // the shock has been here: the lamps are out, the alarm is on
+    // Outside: the fire spreads through the ring both ways from its heart. Parts carry their place along it (0..1) as seed.
+    float lit = uFront > 0. ? max(smoothstep(uFront + .004, uFront - .016, abs(vD.z - .52)), smoothstep(uMouth + .003, uMouth - .012, vD.z)) : 0.;
     if (vD.x < -.5) {
+      if (vD.y > 1.5) {                     // the fire inside. After the blast it goes to pieces and dies down
+        float q = n3(vW*.045 + vec3(0.,0.,uClock*2.2))*.6 + n3(vW*.17 - vec3(0.,uClock*3.1,0.))*.4, die = exp(-uTear*.33);
+        if (uTear > .2 && n3(vW*.021 + 3.) + .25*n3(vW*.08) < .18 + (1. - die)*.85) discard;
+        outColor = vec4(air(mix(vec3(2.6,.50,.06), vec3(7.,3.2,1.), q*q*1.6*die)*vC.a*lit*(.30 + 1.4*q)*(.12 + .88*die)*(vD.z < .1 ? .55 : 1.), vW), 1.); return;
+      }
       float beat = pow(.5 + .5*sin(uClock*7.2 - vW.y*.035 + vD.z*1.5), 3.);
       vec3 g = mix(vC.rgb*uPower, vec3(1.3,.075,.02)*(.10 + beat), hit*step(vD.y, .5))*vC.a;
       outColor = vec4(air(g, vW), 1.); return;
@@ -106,7 +113,8 @@ const SET_FRAG = /* glsl */`
     col += vec3(3.2,.95,.17)*uFire*(alb + .04)*ao*max(N.z*.85 + .15, 0.);                 // the fire that follows
     float w = (vW.y - uWave)/7.; col += (uCoreC*.35 + .3)*exp(-w*w)*(alb + .12)*ao;      // the shock front itself
     vec3 win = mix(mix(uLamp, vec3(.75,.92,1.1), .7)*uPower, vec3(1.6,.12,.03)*(.35 + .25*sin(uClock*7.2 - vW.y*.035)), hit);
-    col += win*n0.a*n0.a*vC.a*(1. + min(dist, 900.)*.0022);
+    win = mix(win, vec3(6.,1.9,.35)*(.5 + n3(vW*.03 + uClock*1.7)), lit);
+    col += win*n0.a*n0.a*(vC.a + lit*2.)*(1. + min(dist, 900.)*.0022);
     col += (uCoreC*.55 + .02)*vEdge*(1. + smoothstep(400., 60., dist));
     outColor = vec4(air(col, vW), 1.);
   }`;
@@ -276,12 +284,91 @@ function buildBoil(u) {
   return glowing(g, BOIL_VERT, BOIL_FRAG, { uniforms: u, material: { side: THREE.DoubleSide } }, -3);
 }
 
-/*OUTRO*/
+// ---- outside ----------------------------------------------------------------------------------------------
+// The Arc itself, drawn at a twentieth of its size: a broken ring of hull 40 km across. It lies in its own x/y plane.
+// The way out is at angle 0, the reactor near the middle. Every part is loose, so that the blast can take it apart.
+const RING = { r: 1000, a: 3.95, h: 0.52 };
+function buildArc() {
+  const K = new Kit({ box: 3000, plain: 5200, arch: 160 }), r = new Rng('arc-hull-outside-3'), { r: R, a: A } = RING, T = (a = 0.75, b = 1.15) => { const t = r.range(a, b); return [t, t, t * 1.02]; };
+  // One part at angle a, d from the middle line of the hull (outwards), z above its plane
+  const part = (pool, a, d, z, hx, hy, hz, o = {}) => K.put(pool, { x: cos(a) * (R + d), y: sin(a) * (R + d), z, hx, hy, hz, q: o.tilt ? qMul(qAxis(0, 0, 1, a - PI / 2), o.tilt) : null, rot: a - PI / 2, layer: LAYER.panel, uv: 46, tint: T(), glow: 0.05, bevel: 0.5, len: 1, ...o, seed: clamp01(a / A) });
+  const N = 116, step = A / N, W = R * step / 2;
+  for (let i = 0; i < N; i++) {
+    const a = (i + 0.5) * step, end = min(i, N - 1 - i), torn = end < 7 ? 0.75 - end * 0.1 : 0.07 + 0.10 * max(0, sin(i * 0.31)), skip = () => r.chance(torn);
+    const skin = () => r.weighted([[LAYER.panel, 5], [LAYER.greeble, 5], [LAYER.windows, 4], [LAYER.pipes, 2], [LAYER.rib, 1]]);
+    for (const m of [-1, 1]) {                    // four rows of armour on each face, and the rims
+      for (let k = 0; k < 4; k++) if (!skip()) part('box', a, -33 + k * 22 + r.range(-1, 1), m * (58 - abs(k - 1.5) * 9 + r.range(0, 7)), W * r.range(0.86, 0.985), 10.4, r.range(4, 9), { layer: skin(), uv: r.pick([34, 52, 80]), glow: r.chance(0.12) ? 1.6 : 0.03 });
+      for (let k = 0; k < 3; k++) if (!skip()) part('box', a, m * (47 + r.range(0, 5)), -36 + k * 36, W * r.range(0.86, 0.985), r.range(3, 7), 17, { layer: skin(), uv: r.pick([34, 52]) });
+      if (r.chance(0.5)) part('box', a + r.range(-0.01, 0.01), m * r.range(4, 30), m * 66, W * r.range(0.3, 0.7), r.range(5, 12), r.range(5, 15), { layer: LAYER.greeble, uv: 30 });
+    }
+    if (i % 6 === 0) for (const [d, z, hy, hz] of [[56, 0, 5, 66], [-56, 0, 5, 66], [0, 68, 58, 4], [0, -68, 58, 4]]) part('box', a, d, z, 5, hy, hz, { layer: LAYER.rib, uv: 24, tint: [0.7, 0.7, 0.72] });   // frames
+    for (let k = 0; k < 2; k++) if (r.chance(end < 5 ? 0.15 : 0.62)) {                                       // towers: outwards, and up from the upper face
+      const h = r.range(6, 22) * (r.chance(0.16) ? 2.6 : 1), b = a + r.range(-0.014, 0.014), up = r.chance(0.5), w = r.range(2, 7);
+      if (up) part('box', b, r.range(-36, 36), 62 + h, w, w * r.range(0.6, 1.4), h, { layer: LAYER.windows, uv: 26, glow: r.chance(0.3) ? 1.8 : 0.05 }); else part('box', b, 50 + h, r.range(-44, 44), w, h, w * r.range(0.6, 1.4), { layer: LAYER.windows, uv: 26, glow: r.chance(0.3) ? 1.8 : 0.05 });
+    }
+    for (let k = 0; k < 34; k++) {                 // the small stuff that gives it its size
+      const b = a + r.range(-0.5, 0.5) * step, s = r.range(0.6, 2.6), long = r.range(1, 4), f = r.int(0, 3), h = r.range(0.6, 3.2);
+      if (end < 4 && r.chance(0.6)) continue;
+      const p = f === 0 ? [r.range(-42, 42), 64 + h, h] : f === 1 ? [r.range(-42, 42), -64 - h, h] : f === 2 ? [54 + h, r.range(-50, 50), 0] : [-52 - h, r.range(-50, 50), 0];
+      part('plain', b, p[0], p[1], s * long, f < 2 ? s : h, f < 2 ? h : s, { layer: r.pick([LAYER.greeble, LAYER.panel, LAYER.windows, LAYER.pipes]), uv: 14, tint: T(0.5, 1.2), glow: r.chance(0.1) ? 2.5 : 0.05 });
+    }
+    if (r.chance(0.55)) part('plain', a, r.range(-40, 40), r.sign() * r.range(63, 70), 0.7, 0.7, 0.7, { layer: -1, tint: r.chance(0.7) ? [1, 0.7, 0.35] : [0.5, 0.8, 1], glow: 7, edge: 1 });
+  }
+  // The fire inside, dark until it comes through: seen in every gap
+  for (let i = 0; i < 76; i++) { const a = i / 76 * A, o = { x: 0, y: 0, layer: -1, glow: 1, edge: 2, bevel: a, len: A / 76 + 0.002, seed: (i + 0.5) / 76 }; K.put('arch', { ...o, z: 0, hx: R, hy: 43, hz: 34 }); K.put('arch', { ...o, z: 0, hx: R, hy: 27, hz: 49 }); }
+  for (let i = 0; i < 26; i++) {                   // bare ribs and torn deck at both broken ends
+    const m = i % 2, a = m ? A + r.range(0, 0.05) : -r.range(0, 0.05), q = r.range(0, TAU);
+    part('box', a, cos(q) * 46, sin(q) * 58, r.range(12, 46), r.range(1, 3), r.range(1, 5), { layer: LAYER.rib, uv: 16, tilt: qAxis(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1), r.range(0, 0.6)) });
+  }
+  return K.flush();
+}
+// What is left of it, close by: turned and moved one by one, for this is what the eye rests on in the end
+function buildWreck() {
+  const K = new Kit({ box: 150 }), r = new Rng('arc-wreck-1'); K.bits = [];
+  for (let i = 0; i < 150; i++) {
+    const s = r.range(0.25, 1.1) * (r.chance(0.10) ? 4 : 1), id = K.put('box', { x: 0, y: 0, z: 0, hx: s * r.range(0.6, 2.4), hy: s * r.range(0.08, 0.5), hz: s * r.range(0.5, 1.8), layer: r.pick([LAYER.greeble, LAYER.greeble, LAYER.rib, LAYER.pipes]), uv: 5, tint: [0.42, 0.42, 0.46], glow: 0.05, bevel: 0.06, seed: 2 + r.next() });
+    K.bits.push({ id, x: r.range(-1, 1), y: r.range(-1, 1), z: r.next(), ax: r.range(-1, 1), ay: r.range(-1, 1), az: r.range(-1, 1) || 1, w: r.range(0.15, 1.1), a: r.range(0, 6), v: r.range(0.6, 1.5) });
+  }
+  return K.flush();
+}
+// The blast: a ball of burning gas, drawn as two shells of a sphere on one card that faces the camera
+const BALL_VERT = /* glsl */`in vec3 position; out vec2 vP; uniform vec3 uAtBall; uniform float uSize; void main(){ vP = position.xy; vec3 p = uAtBall + (vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0])*vP.x + vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1])*vP.y)*uSize; gl_Position = projectionMatrix*viewMatrix*vec4(p, 1.); }`;
+const BALL_FRAG = /* glsl */`in vec2 vP; uniform float uAge; ${AIR}
+  void main(){
+    float r = length(vP); if (r > 1. || uAge < 0.) discard;
+    float cool = exp(-uAge*.42), T = uClock*.06; vec3 c = vec3(0.); float a = 0.;
+    for (int i = 0; i < 4; i++) {                                                             // shells, from the outside in
+      float R = 1. - float(i)*.17, q = r/R; if (q > 1.) continue;
+      vec3 n = vec3(vP/R, sqrt(1. - q*q)), s = n*(2.2 + float(i)*.35) + float(i)*5.3 + vec3(0.,-T,T); s += (vec3(n3(s*1.6 + T), n3(s*1.6 + 7.), n3(s*1.6 - T + 13.)) - .5)*1.1;
+      float f = n3(s)*.52 + n3(s*2.3)*.27 + n3(s*5.1)*.14 + n3(s*11.)*.07, edge = smoothstep(0., .55, 1. - q*q), den = smoothstep(.34, .66, f + .10*edge)*edge*(i == 3 ? .95 : .55);
+      float hot = clamp((f - .40)*2.6 + float(i)*.17 - .22 + .55*cool - q*.12, 0., 1.4);
+      vec3 e = vec3(.085,.017,.012) + vec3(2.3,.42,.055)*hot*hot + vec3(3.4,2.4,1.1)*pow(hot, 5.) + vec3(.03,.06,.15)*edge*(1. - cool);
+      float o = den*(1. - a); c += e*(.34 + 1.7*cool)*o; a += o;
+    }
+    float glow = exp(-r*3.4)*(1. - r); c += vec3(2.4,1.0,.34)*glow*(.10 + 1.6*cool)*(1. - a*.6);
+    outColor = vec4(min(c, vec3(30.)), a*.92);
+  }`;
+// and its shock: a sheet of light in the plane of the ring
+const SHOCK_VERT = /* glsl */`in vec3 position; out vec2 vP; out vec3 vW; uniform float uSpread; void main(){ vP = position.xy; vW = (modelMatrix*vec4(position.xy*uSpread*1.12, 0., 1.)).xyz; gl_Position = projectionMatrix*viewMatrix*vec4(vW, 1.); }`;
+const SHOCK_FRAG = /* glsl */`in vec2 vP; in vec3 vW; uniform float uAge; ${AIR}
+  void main(){
+    float r = length(vP)*1.12, d = r - 1.; if (d > .10 || uAge < 0.) discard;
+    float a = atan(vP.y, vP.x), n = n3(vec3(cos(a)*9., sin(a)*9., r*5. - uAge)), line = exp(-d*d*6000.), veil = d < 0. ? exp(d*9.)*(.25 + .75*n)*pow(max(1. + d, 0.), 1.5) : 0.;
+    float k = exp(-uAge*.75)*smoothstep(2., 60., length(vW - cameraPosition));
+    outColor = vec4((vec3(1.7,2.0,2.7)*line*(.5 + n) + vec3(.55,.36,.42)*veil*.34)*k*1.6, 0.);
+  }`;
+const ADD = { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
+function buildBlast(u) {
+  const q = () => new THREE.PlaneGeometry(2, 2), ball = glowing(q(), BALL_VERT, BALL_FRAG, { uniforms: u, material: ADD }, 3), shock = glowing(q(), SHOCK_VERT, SHOCK_FRAG, { uniforms: u, material: ADD }, 4);
+  return { ball, shock };
+}
 
 // ---- the player -----------------------------------------------------------------------------------------
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rgb = (r, g, b, k = 1) => V(r * k, g * k, b * k);
 // The intro, in seconds
 const CUT = { fall: 1.5, bomb: 2.75, hit: 3.7, flash: 3.92, rise: 5.05, ignite: 7.05, launch: 7.22, end: 8.3 };
+// The outro: out into the sun, the long way back, the fire arrives, and it goes
+const OUT = { sun: 1.25, fire: 2.5, dim: 5.35, blast: 5.62, pass: 7.1, end: 10 };
 const V0 = SPEED.start;
 
 export class Cinema {
@@ -291,11 +378,17 @@ export class Cinema {
     this.active = null;                     // null | 'intro' | 'outro'
     this.actor = null;                      // stands in for the sim while a scene runs: same shape, own `ship`
     this.t = 0;
-    this.u = { uStar: { value: 34 }, uHot: { value: 1 }, uLevel: { value: -600 }, uSwell: { value: 0 }, uBright: { value: 1 }, uChop: { value: 1 } };
+    this.u = { uStar: { value: 34 }, uHot: { value: 1 }, uLevel: { value: -600 }, uSwell: { value: 0 }, uBright: { value: 1 }, uChop: { value: 1 },
+      uAtBall: { value: V() }, uSize: { value: 1 }, uAge: { value: -1 }, uSpread: { value: 1 } };
     this.reactor = new THREE.Group(); this.reactor.position.z = SHAFT.z;
     this.shaft = buildShaft(); this.star = buildStar(this.u); this.star.position.y = SHAFT.core; this.boil = buildBoil(this.u); this.beams = new Shafts(24);
     this.reactor.add(this.shaft.object, this.star, this.boil);
     this.bomb = buildBomb(); this.object.add(this.reactor, this.bomb.object, this.beams.mesh);
+    this.outside = new THREE.Group(); this.arc = buildArc(); this.wreck = buildWreck(); this.blast = buildBlast(this.u);
+    this.outside.add(this.arc.object, this.blast.shock); this.object.add(this.outside, this.wreck.object, this.blast.ball); this.show(null);
+    // Where the last picture is taken from, in the ring's own space, and how that stands in the sky
+    const eye = V(560, -2350, 1080), at = V(120, 40, 0), m = new THREE.Matrix4().lookAt(eye, at, V(-0.42, 0.1, 1).normalize()), w = new THREE.Matrix4().lookAt(V(), V(0.16, 0.03, -1), V(0, 1, 0));
+    this.turn = new THREE.Quaternion().setFromRotationMatrix(w.multiply(m.transpose())); this.eye = eye; this.look = at; this.k2 = V();
     this.pos = V(); this.aim = V(); this.up = V(0, 1, 0); this.p = V(); this.q = V(); this.w = V(); this.was = V();
     this.scene = { wind: V(), still: V(), motes: 0, heat: 0, light: (u) => this.light(u) };
     this.air = { k: 0 };                    // how much of the hall's own light is let in
@@ -305,8 +398,9 @@ export class Cinema {
     this.end(); this.active = name; this.t = 0; this.done = new Set(); this.fresh = true;
     this.actor = Object.create(sim); this.actor.scene = this.scene; this.actor.nextGate = null; this.actor.align = 0;
     this.actor.ship = { ...sim.ship, yaw: 0, pitch: 0 };
-    this.object.visible = true; this.reactor.visible = name === 'intro'; this.base = this.world.base;
+    this.show(name); this.base = this.world.base; this.start = null;
   }
+  show(name) { this.object.visible = name !== null; this.reactor.visible = this.beams.mesh.visible = name === 'intro'; this.outside.visible = this.wreck.object.visible = this.blast.ball.visible = name === 'outro'; this.bomb.object.visible = false; }
   // Once, when its moment has come.
   at(t, name, fn) { if (this.t >= t && !this.done.has(name)) { this.done.add(name); fn(); } }
   cue(t, name) { this.at(t, name, () => this.audio.cue?.(name)); }
@@ -315,20 +409,23 @@ export class Cinema {
   // Moves the actor and the camera. Returns false once the scene is over.
   update(dt, camera) {
     this.t += dt; S.uClock.value = this.t;
-    const end = this.active === 'intro' ? CUT.end : 10; if (this.active === 'intro' && this.t >= end) return false;
+    const end = this.active === 'intro' ? CUT.end : OUT.end; if (this.active === 'intro' && this.t >= end) return false;
     this.was.copy(camera.position);
     if (this.active === 'intro') this.intro(this.t, dt, camera); else this.outro(this.t, dt, camera);
     // The camera's own speed streaks the dust; a cut must not
     const v = this.scene.still; if (this.fresh || this.cut) v.set(0, this.fall || 0, 0); else v.copy(camera.position).sub(this.was).divideScalar(max(dt, 1e-3)); this.fresh = this.cut = false;
     return this.t < end;
   }
-  skip() { this.t = 1e3; }
+  // Skipping the outro leaves its last picture up: end() puts it away.
+  skip() { this.t = this.active === 'intro' ? 1e3 : max(this.t, OUT.end); }
   end() {
     if (!this.active) return;
-    this.active = null; this.actor = null; this.post.aim = null; this.post.final.uniforms.expo.value = 1; this.ship.setVisible(true); this.bomb.object.visible = false; S.uTear.value = 0;
+    if (this.active === 'outro') { this.show(null); this.hall(true); this.post.rays.uniforms.knee.value = 0.5; }
+    this.active = null; this.actor = null; this.post.aim = null; this.post.final.uniforms.expo.value = 1; this.ship.setVisible(true); this.bomb.object.visible = false; S.uTear.value = 0; S.uFront.value = -1;
   }
   // While a run is on: the set behind the start is put away once it is out of sight.
-  tidy(sim) { if (this.object.visible && sim.ship.s > 30) this.object.visible = false; }
+  tidy(sim) { if (this.object.visible && sim.ship.s > 30) this.show(null); }
+  hall(on) { const w = this.world; for (const p of Object.values(w.pools)) p.mesh.visible = on; w.shafts.mesh.visible = on; }
 
   frame(camera, pos, aim, fov, { roll = 0, up = null, shake = 0 } = {}) {
     const a = this.reduced ? shake * 0.15 : shake, t = this.t, tall = camera.aspect < 1 ? min(1, (1 - camera.aspect) / 0.55) : 0;
@@ -366,7 +463,7 @@ export class Cinema {
     let boost = 0;
     if (shot === 1) {                           // down the shaft; it falls past us, out of the dark behind
       const y = 655 - 270 * t - 60 * t * t, cy = y + track([[0, -26], [0.30, 0], [0.45, 7.5], [0.9, 26], [CUT.fall, 74]], t);
-      pos.set(-15 + 4 * t, cy, Z + 20 - 5 * t); const away = ease((t - 0.25) / 1.6);
+      pos.set(-15 + 4 * t, cy, Z + 20 - 5 * t); const away = ease((t - 0.25) / 1.25);
       this.place(mix(pos.x + 2.6, 2, away), y, mix(pos.z - 3.0, Z + 2, away), -PI / 2, 0.5, 2.9 - 1.6 * t, 260, 0.6); aim.set(mix(26, 0, ease(t / 1.3)), core, Z - mix(26, 0, ease(t / 1.3))); this.fall = -200;
       this.frame(camera, pos, aim, 58, { up: this.up.set(sin(0.5 + t * 0.12), 0, -cos(0.5 + t * 0.12)), shake: 0.25 * exp(-(((t - 0.29) / 0.16) ** 2)) + 0.03 }); this.blur = 0.5;
     } else if (shot === 2) {                    // from below: the whole craft in the light of the core, the bomb under it
@@ -377,7 +474,7 @@ export class Cinema {
       pos.set(-3.0 + 1.0 * k, y0 - 6.0 + 0.8 * k, Z + 11.0 - 1.3 * k); aim.set(mix(0.2, 0, k), y0 + 0.2 + lift * 0.62, Z + 5.6 - 22 * out * out); this.fall = -330;
       this.frame(camera, pos, aim, 46, { roll: -0.35 + 0.3 * k, shake: 0.035 + 0.12 * exp(-out * 6) * (out > 0) }); this.blur = 0.15;
     } else if (shot === 3) {                    // riding the bomb into the eye
-      const k = (t - CUT.bomb) / (CUT.hit - CUT.bomb), y = mix(-20, core + 30, 0.62 * k + 0.38 * k * k), away = 4.4 + 5 * k * k + 60 * max(0, k - 0.72) ** 2 * 12;
+      const k = (t - CUT.bomb) / (CUT.hit - CUT.bomb), y = mix(-20, core + 30, 0.62 * k + 0.38 * k * k), away = 4.4 + 5 * k * k + 340 * max(0, k - 0.74) ** 2;
       this.place(0, y, Z, 0, 0, 0, 200); bomb.position.set(0, y, Z); bomb.rotation.set(0.05 * sin(t * 6), 2.4 * t, 0.05 * cos(t * 5));
       pos.set(-1.5 + 1.2 * k, y + away, Z + 1.7 - 1.3 * k); aim.set(0, core, Z); this.fall = -400;
       this.frame(camera, pos, aim, mix(64, 52, k), { up: this.up.set(sin(2.2 + 0.7 * k), 0, -cos(2.2 + 0.7 * k)), shake: 0.05 + 0.25 * k ** 4 }); this.blur = 0.8;
@@ -436,7 +533,73 @@ export class Cinema {
     const e = 2.2 * k; u.uKey.value.multiplyScalar(1 - k).add(this.q.set((0.9 * cold + 2.6 * hot) * e, (1.6 * cold + 0.9 * hot) * e, (2.3 * cold + 0.22 * hot) * e));
     u.uHead.value *= 1 - k; u.uBend.value.multiplyScalar(1 - k); u.uSpace.value = 0;
   }
-  lightOutside() {}
-  outro(t) { return t < 0.5; }
+
+  // ---- the way out ---------------------------------------------------------------------------------------
+  // The sets stand still in the ring's own space and the camera travels through it, but what moves in the world is the ring:
+  // the ship keeps its place on the course.
+  outro(t, dt, camera) {
+    const { pos, aim } = this, sc = this.scene, u = this.u, s0 = this.start ??= { x: this.actor.ship.x, y: this.actor.ship.y, z: this.base - this.actor.ship.s, roll: this.actor.ship.roll, speed: this.actor.ship.speed, boost: this.actor.ship.boost, off: camera.position.clone().sub(V(this.actor.ship.x, this.actor.ship.y, this.base - this.actor.ship.s)), fov: camera.fov };
+    this.cue(0, 'burst'); this.say(OUT.sun + 0.5, 'clear'); this.cue(OUT.blast, 'finale'); sc.wind.set(0, 0, 0); sc.heat = 0; sc.motes = 0; this.blur = 0;
+    const expo = this.post.final.uniforms.expo, sun = t < OUT.sun ? ease((t - OUT.sun + 0.45) / 0.45) : 0.7 * exp(-(t - OUT.sun) * 6), out = t >= OUT.sun; if (out !== this.was_out) { this.was_out = out; this.cut = true; }
+    this.hall(!out); this.outside.visible = out; this.post.rays.uniforms.knee.value = out ? 2.2 : 0.5;            // only fire throws rays out here
+    const after = t - OUT.blast, dim = clamp01((t - OUT.dim) / (OUT.blast - OUT.dim)), flash = after > 0 ? exp(-after * 3.2) : 0;
+    expo.value = (1 + (this.reduced ? 0.4 : 2.4) * sun * sun) * (1 - 0.72 * (after > 0 ? exp(-after * 9) * 0 : dim)) + (this.reduced ? 0.3 : 1.6) * flash;
+    U.uFire.value = 0.35 * (1 - span(t, 0, 0.8));
+    if (!out) {                                 // still the chase camera; the ship runs away from it into the light
+      const k = ease(t / OUT.sun), z = s0.z - s0.speed * t - 14 * k; this.place(s0.x, s0.y, z, 0, 0, s0.roll * (1 - k), s0.speed, mix(s0.boost, 1, span(t, 0, 0.3)));
+      pos.set(s0.x + s0.off.x, s0.y + s0.off.y + 1.4 * k, s0.z - s0.speed * t + s0.off.z + 3 * k); aim.set(s0.x, s0.y + 0.35, pos.z - 60); this.wreck.object.visible = this.blast.ball.visible = false; sc.motes = 0.6; sc.heat = 1; sc.wind.set(0, 0, -s0.speed - 60);
+      this.frame(camera, pos, aim, 60, { shake: 0.12 * (1 - k) }); camera.fov = mix(s0.fov, max(s0.fov, camera.fov), k); this.post.aim = { at: this.w.copy(aim), blur: 0.8 }; return true;
+    }
+    // The long way back: every second puts several times the distance between us and the door
+    const e = track([[OUT.sun, 0], [2.0, 0.17], [3.4, 0.78], [4.6, 0.97], [6.5, 1]], t), mouth = this.p.set(RING.r, 0, 0), far = this.q.copy(this.eye).sub(mouth), len = far.length();
+    const late = max(0, t - 4.6), dir = this.w.set(0.10, -1, 0.42).normalize().lerp(far.normalize(), ease(e * 1.1)).normalize(), eye = V().copy(mouth).addScaledVector(dir, 92 * (len / 92) ** e * (1 + 0.012 * late / (1 + 0.02 * late)));
+    const to = V(RING.r - 6, 130, 0).lerp(this.look, ease(e * 1.15 - 0.1)), up = V(0, 0.05, 1).lerp(V(-0.42, 0.1, 1), e).normalize();
+    // Into the world: the camera stays with the ship, the ring moves
+    const Q = this.turn, home = pos.set(0, 0, this.base - 100050 - 0), o = this.outside; o.quaternion.copy(Q); o.position.copy(home).sub(eye.clone().applyQuaternion(Q));
+    aim.copy(to).applyQuaternion(Q).add(o.position); const tall = max(0, 1 - camera.aspect);
+    const rock = after > 0 ? 1.1 * exp(-(((t - OUT.pass) / 0.5) ** 2)) + 0.9 * exp(-after * 3) : 0.02;
+    this.frame(camera, pos, aim, mix(58, 46, e), { up: up.applyQuaternion(Q), shake: rock * 0.35 }); camera.updateMatrixWorld();
+    if (tall > 0) { camera.rotateX(-0.12 * tall * e); camera.updateMatrixWorld(); }
+    // The fire, and the end
+    const heart = this.w.set(cos(RING.a * RING.h) * RING.r, sin(RING.a * RING.h) * RING.r, 0).applyQuaternion(Q).add(o.position);
+    S.uFront.value = 0.55 * span(t, OUT.fire - 0.4, OUT.dim) ** 1.2 + 0.001; S.uMouth.value = 0.03 + 0.05 * span(t, 2, OUT.dim); S.uPower.value = after > 0 ? 0 : 1; S.uWave.value = -1e4; S.uFlameC.value.set(0, 0, 0); S.uAirC.value.set(0, 0, 0); S.uAirD.value = 0;
+    const gust = t < 3.2 && after < 0, puff = clamp01((t - OUT.sun) / 1.9);                       // fire is spat out behind the ship
+    S.uCoreP.value.copy(heart); if (gust) S.uCoreP.value.copy(mouth).applyQuaternion(Q).add(o.position); S.uCoreR.value = 60; S.uGlow.value = 1.6; const pre = span(t, OUT.fire, OUT.dim) * (1 - dim);
+    S.uCoreC.value.set(3.2, mix(1.25, 2.8, flash), mix(0.32, 2.6, flash)).multiplyScalar(after > 0 ? 5 * exp(-after * 0.5) + 150 * flash + 1.2   : gust ? 0.16 * (1 - puff) : 2.2 * pre);
+    S.uTear.value = max(0, after) * 1.0; u.uAge.value = after; u.uAtBall.value.copy(heart); u.uSize.value = 90 + 1180 * (1 - exp(-max(0, after) * 0.55)) + 14 * max(0, after); u.uSpread.value = 60 + 1650 * max(0, after);
+    if (gust) { u.uAge.value = 1.7 + puff * 4; u.uAtBall.value.copy(V(RING.r, -10 - 46 * ease(puff), 0).applyQuaternion(Q).add(o.position)); u.uSize.value = 24 + 50 * (1 - (1 - puff) ** 3); }
+    this.blast.ball.visible = after > 0 || gust; this.blast.shock.position.set(cos(RING.a * RING.h) * RING.r, sin(RING.a * RING.h) * RING.r, 0); this.blast.shock.visible = after > 0 && after < 6;
+    this.fly(t, camera, tall, rock); this.drift(t, after, camera, heart);
+    this.post.aim = { at: t < 2.2 ? this.k2.copy(S.uCoreP.value) : heart, blur: after > 0 ? 0.5 * flash * (this.reduced ? 0.2 : 1) : 0.12 * (1 - e) };
+    return true;
+  }
+  // The ship in the picture: towards us at first, then rocked by the shock, then away into the light.
+  fly(t, camera, tall, rock) {
+    const at = (x) => { const e = 1 - (1 - clamp01((x - OUT.sun) / 0.95)) ** 2.2, d = span(x, 2.2, 5.4), g = ease((x - 6.4) / 4.4), h = max(0, x - 6.4); return this.q.set(mix(mix(mix(-2, 3.0 - 2.6 * tall, e), -0.4, d), 4.1 - 3.3 * tall, g) + 0.02 * h, mix(mix(mix(1.5, -2.1, e), -1.5, d), -2.5, g) - 0.4 * tall, mix(mix(mix(-38, -9.5, e), -10.5, d), -21, g) - 0.12 * h); };
+    const a = at(t), x = a.x, y = a.y, z = a.z, p = this.q.set(x, y, z).applyMatrix4(camera.matrixWorld), turn = span(t, 5.9, 7.6);
+    // Heading in the camera's space: out of the picture to the left first, then over to the right, away from the fire
+    const yaw = track([[OUT.sun, 3.05], [2.1, 2.75], [3.2, 2.1], [5.4, 1.0]], t) - 2.05 * turn, e = this.e ??= new THREE.Euler(0, 0, 0, 'YXZ'), q = this.k ??= new THREE.Quaternion();
+    const near = 1 - span(t, 2.0, 3.3);
+    e.set(0.05 - 0.05 * turn - 0.5 * near, yaw, 0.42 * sin(turn * PI) * 1.6 + 0.12 + 0.6 * near * sin((t - 1.1) * 2.6) + 0.35 * rock * sin(t * 9), 'YXZ'); q.setFromEuler(e).premultiply(camera.quaternion); e.setFromQuaternion(q, 'YXZ');
+    this.place(p.x, p.y, p.z, e.x, e.y, e.z, 150, max(1 - 0.75 * span(t, 1.9, 2.8), 0.25 + 0.5 * span(t, 5.7, 6.0) * (1 - span(t, 8.5, 10))));
+  }
+  // Wreckage sails past, unhurried.
+  drift(t, after, camera, heart) {
+    const K = this.wreck, on = after > 0.5; K.object.visible = on; if (!on) return;
+    const P = K.pools.box, d = this.p.copy(camera.position).sub(heart).normalize(), T = after - 0.5;
+    for (const b of K.bits) {
+      const run = (b.z * 420 + T * 26 * b.v) % 420, k = run - 300, side = this.w.set(b.x * 150, b.y * 110, 0).applyQuaternion(camera.quaternion), f = min(1, T * 0.8);
+      const near = hypot(b.x * 150, b.y * 110) < 24 ? 1e4 : 0;                                               // nothing through the lens
+      P.move(b.id, camera.position.x + side.x + d.x * k, camera.position.y + side.y + d.y * k + near, camera.position.z + side.z + d.z * k - (1 - f) * 400);
+      const a = b.a + t * b.w, n = hypot(b.ax, b.ay, b.az), s = sin(a / 2) / n; P.turn(b.id, b.ax * s, b.ay * s, b.az * s, cos(a / 2));
+    }
+    K.flush();
+  }
+  lightOutside(u) {
+    if (this.t < OUT.sun) return; setPalette(5, 5, 0); u.uPlanet?.value.set(-0.36, -0.60, -1, 0.5);
+    const zero = this.p.set(0, 0, 0); for (const n of ['uFogA', 'uFogB', 'uLamp']) u[n].value.copy(zero); u.uFogC.value.set(0.0010, 0.0016, 0.0032); u.uHull.value.set(0.30, 0.31, 0.33);
+    u.uAmbT.value.set(0.010, 0.015, 0.028); u.uAmbB.value.set(0.020, 0.040, 0.075); u.uHead.value = 0; u.uBend.value.set(0, 0); u.uSpace.value = 1; u.uCore.value = 40;
+    // The blast is a second sun
+    const w = S.uCoreC.value, a = this.t - OUT.blast; if (a > 0) { const h = this.q.copy(S.uCoreP.value).sub(this.actor.ship.p ?? this.pos).normalize(); u.uBoom.value.set(this.pos.x + h.x * 60, this.pos.y + h.y * 60, this.pos.z + h.z * 60, min(20, 3 + w.x * 0.08)); } else u.uBoom.value.w = 0;
+  }
 }
-void ESCAPE;
