@@ -40,8 +40,8 @@ const newDay = () => { today = dailySeed(); dayNo = today.day - DAILY_EPOCH + 1;
 
 // ---- frame size and adaptive resolution ----------------------------------------------------------------
 // The last good scale is remembered, and each visit starts a step above it in case the slowdown was a one-off.
-const quality = { scale: Math.min(1, Math.max(0.45, store.get('quality', 1) * 1.22)), slow: 0, limit: 1 / 48, cap: small ? 1.6 : 2 };
-store.set('quality', quality.scale);                    // so it climbs a step per visit until something is slow again
+const quality = { scale: Math.min(1, Math.max(0.45, store.get('detail', 1) * 1.22)), slow: 0, limit: 1 / 48, cap: 2 };
+store.set('detail', quality.scale);                    // so it climbs a step per visit until something is slow again
 function resize() {
   const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, quality.cap);
   // Full-screen HDR with 4x MSAA is fill-rate bound: hold the pixel budget, not the pixel ratio.
@@ -57,7 +57,7 @@ function watchSpeed(dt) {
   q.avg = q.avg ? q.avg + (dt - q.avg) * 0.1 : dt;
   q.slow = Math.max(0, q.slow + (dt > q.limit ? Math.min(dt, 0.25) : -dt * 0.6));
   if (q.slow < 1.1 || q.scale < 0.4) return;
-  q.scale = Math.max(0.37, q.scale * (q.avg > 0.07 ? 0.64 : 0.82)); q.slow = 0; store.set('quality', q.scale);
+  q.scale = Math.max(0.37, q.scale * (q.avg > 0.07 ? 0.64 : 0.82)); q.slow = 0; store.set('detail', q.scale);
   if (q.scale < 0.7) { post.samples = 2; post.raysOff = true; }
   resize();
 }
@@ -301,11 +301,12 @@ async function boot() {
   audio = new AudioEngine(); audio.setMuted(store.get('muted', false));
   ui = new UI({
     onStart: (m) => { audio.unlock(); start(m); }, onRetry: () => start(mode), onHome: toTitle, onPause: pause, onResume: resume,
-    onMute: (b) => { audio.unlock(); audio.setMuted(b); store.set('muted', b); },
+    // Whoever turns the sound on during the opening scene wants to hear it: from the start.
+    onMute: (b) => { if (!b) audio.loud(); audio.unlock(); audio.setMuted(b); store.set('muted', b); if (!b && state === 'intro') { cinema.play('intro', sim); audio.scene('intro'); } },
     onSkip: () => { if (state === 'intro' || state === 'outro') cinema.skip(); },
     onShareImage: () => makeCard(frameShot || canvas, lastResult),
   });
-  ui.show('loading'); ui.setMuted?.(audio.muted);
+  ui.show('loading'); ui.setMuted(audio.muted); if (audio.maySilence) ui.askForSound();
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' }); }
   catch (e) { ui.fail?.(); throw e; }
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;

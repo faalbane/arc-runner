@@ -164,10 +164,12 @@ and about three times larger than life: true to scale it would be a thin crack. 
 
 ## Sound
 ```js
-class AudioEngine { unlock(); setMuted(b); startRun(n); setSector(n); handle(event); endRun(); title(); suspend(); resume();
+class AudioEngine { unlock(); loud(); setMuted(b); startRun(n); setSector(n); handle(event); endRun(); title(); suspend(); resume();
   update(dt, { speed01, arc, shield, alive, align, height, turn, roll, boost, danger });
   scene('intro'|'outro'); cue(name); say(id); onCaption(text, seconds) }
 ```
+iPhones in silent mode mute a page without telling it. There the sound button reads "Tap for sound" (`maySilence`), and a tap makes the game heard all the
+same (`loud()`), for this visit. Turned on during the intro, the scene starts again from the beginning.
 Everything but the radio voice is synthesised. The score follows `sectorInfo(n).def.mood`.
 Cues: `dive, release, fall, impact, alarm, ignite, launch, burst, finale`. Lines: js/radio.js.
 

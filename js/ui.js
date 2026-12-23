@@ -68,6 +68,7 @@ export class UI {
     this.screen = 'loading';
     this.device = 'mouse';
     this.muted = false;
+    this.ask = false;              // the sound may be off without the page knowing: see askForSound()
     this.result = null;
     this._shownAt = 0;
     this._hint = null;
@@ -343,12 +344,15 @@ export class UI {
 
   setMuted(on) {
     this.muted = !!on;
+    const off = this.ask || this.muted; this.root.dataset.sound = off ? 'off' : 'on';
     for (const b of this.root.querySelectorAll('[data-act="mute"]')) {
-      b.setAttribute('aria-pressed', String(this.muted));
-      b.querySelector('use').setAttribute('href', this.muted ? '#i-mute' : '#i-sound');
-      b.querySelector('span').textContent = this.muted ? 'Sound off' : 'Sound on';
+      b.setAttribute('aria-pressed', String(off));
+      b.querySelector('use').setAttribute('href', off ? '#i-mute' : '#i-sound');
+      b.querySelector('span').textContent = this.ask ? 'Tap for sound' : off ? 'Sound off' : 'Sound on';
     }
   }
+  // An iPhone in silent mode mutes a page without telling it. So the button does not claim that the sound is on until it was pressed.
+  askForSound() { this.ask = true; this.setMuted(this.muted); }
 
   // ---- sharing ----
 
@@ -397,8 +401,9 @@ export class UI {
       if (b) this._act(b.dataset.act);
       else if (e.target === $('picture')) $('picture').close();       // a click on the backdrop
     });
+    const sound = (e) => !!e.target.closest?.('[data-act="mute"]');              // in a scene everything skips, but not this
     addEventListener('keydown', (e) => {
-      if (this._scene()) { if (!e.repeat && !SILENT.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) this._skip(); return; }
+      if (this._scene()) { if (!e.repeat && !sound(e) && !SILENT.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) this._skip(); return; }
       if (e.repeat || (e.key !== 'Enter' && e.key !== ' ') || $('picture').open) return;
       if (this.screen === 'play' || this.screen === 'loading') return;
       if (e.target.closest?.('button, a, input')) return;                    // the focused control handles it
@@ -406,7 +411,7 @@ export class UI {
       this._confirm();
     });
     // Anywhere on the picture, not only on the button. A double click on Launch is one press, not two.
-    addEventListener('click', (e) => { if (this._scene() && !(e.detail === 2 && performance.now() - this._shownAt < 700)) this._skip(); });
+    addEventListener('click', (e) => { if (this._scene() && !sound(e) && !(e.detail === 2 && performance.now() - this._shownAt < 700)) this._skip(); });
     addEventListener('contextmenu', (e) => { if (this._scene()) e.preventDefault(); });
     addEventListener('arcdevice', (e) => this.setDevice(e.detail));
     addEventListener('arccommand', (e) => {
@@ -451,7 +456,7 @@ export class UI {
       case 'home': cb.onHome?.(); break;
       case 'pause': cb.onPause?.(); break;
       case 'resume': cb.onResume?.(); break;
-      case 'mute': this.setMuted(!this.muted); cb.onMute?.(this.muted); break;
+      case 'mute': { const off = this.ask || this.muted; this.ask = false; this.setMuted(!off); cb.onMute?.(this.muted); break; }
       case 'copy': await this.copyLink(); break;
       case 'close': $('picture').close(); break;
       case 'picture': {

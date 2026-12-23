@@ -238,6 +238,15 @@ function render(name, sr) {
   return b;
 }
 
+// A second of nothing, as a file.
+function silence() {
+  const n = 8000, b = new DataView(new ArrayBuffer(44 + n)), text = (at, s) => [...s].forEach((c, i) => b.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF'); b.setUint32(4, 36 + n, true); text(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+  b.setUint32(24, 8000, true); b.setUint32(28, 8000, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true); text(36, 'data'); b.setUint32(40, n, true);
+  new Uint8Array(b.buffer, 44).fill(128);
+  return URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }));
+}
+
 // ---------------------------------------------------------------- engine
 
 export class AudioEngine {
@@ -260,6 +269,7 @@ export class AudioEngine {
     this._streak = 0; this._threadT = -99; this._cellRun = 0; this._cellT = -99;
     this._line = null; this._waiting = null; this._told = {}; this._lost = -1; this._quietRuns = 0;    // the radio: speaking, waiting, what was said
     this._stopped = null; this._away = 0;
+    this._loud = false; this._tape = null; try { this._loud = !!sessionStorage.getItem('arc.loud'); } catch { /* no storage */ }      // see loud()
     this._buffers = {}; this._bytes = {}; this._lines = {};
     if (context) this._build(context, destination ?? context.destination);
     else this._prepare(Object.keys(RENDER));
@@ -279,6 +289,7 @@ export class AudioEngine {
   // Call inside a user gesture. Safe to call again at any time; resolves true once sound is running.
   async unlock() {
     if (this._offline) return true;
+    if (this._loud && this._tape?.paused !== false && !this._paused && !this._hidden) this.loud();
     if (!this.ctx) {
       const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
       if (!AC) return false;
@@ -300,6 +311,28 @@ export class AudioEngine {
     return this.ctx.state === 'running';
   }
 
+  // iPhones and iPads in silent mode mute everything that is made with Web Audio, and do not tell the page.
+  get maySilence() { return !this._loud && 'audioSession' in navigator && matchMedia('(pointer: coarse)').matches; }
+  // Now the player has asked for sound, so it shall be heard all the same, as a video would be. Call this inside a click. It lasts for
+  // the visit. It is never done unasked: the phone is silent for a reason, and it stops the music that somebody is listening to.
+  loud() {
+    if (!this.maySilence && !this._loud) return;
+    this._loud = true; try { sessionStorage.setItem('arc.loud', '1'); } catch { /* no storage */ }
+    this._asVideo();
+    const { ctx } = this; if (!ctx) return;
+    if (ctx.state === 'running') ctx.suspend().catch(() => {});           // it starts anew, or it might stay as muted as it was
+    ctx.resume().catch(() => {});
+    setTimeout(() => { if (ctx.state !== 'running') this._applyState(); }, 300);
+  }
+  _asVideo() {
+    const s = navigator.audioSession;
+    if (s.type === 'playback') s.type = 'ambient';                         // the same value once more would do nothing
+    s.type = 'playback';
+    // Some versions only follow while an <audio> element really plays. This one plays nothing, over and over; it must not be muted.
+    this._tape ??= Object.assign(new Audio(silence()), { loop: true, disableRemotePlayback: true });
+    this._tape.play()?.catch?.(() => {});
+  }
+
   suspend() { this._paused = true; this._applyState(); }
   resume() { this._paused = false; this._applyState(); }
 
@@ -319,7 +352,7 @@ export class AudioEngine {
     if (this._offline) return;
     const on = !this._paused && !this._hidden, now = performance.now();
     if (!on) this._stopped ??= now;
-    else if (this._stopped !== null) { this._away += now - this._stopped; this._stopped = null; }
+    else if (this._stopped !== null) { this._away += now - this._stopped; this._stopped = null; if (this._tape) this._asVideo(); }
     const ctx = this.ctx;
     if (!ctx) return;
     if (on) {
@@ -328,7 +361,7 @@ export class AudioEngine {
       if (!this._timer) this._timer = setInterval(() => this.tick(), 25);
       return;
     }
-    clearInterval(this._timer); this._timer = 0;
+    clearInterval(this._timer); this._timer = 0; this._tape?.pause();
     this._to(this._gate.gain, 0, 0.015);                  // a short fade, so the cut does not click
     setTimeout(() => { if (this._paused || this._hidden) ctx.suspend?.()?.catch?.(() => {}); }, 80);
   }

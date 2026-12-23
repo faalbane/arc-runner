@@ -284,6 +284,12 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
 
 .skip { position: absolute; right: calc(var(--r) - 10px); bottom: calc(var(--b) - 12px); padding: 0 10px; opacity: .7; text-shadow: 0 0 8px rgba(0, 0, 0, .8); }
 .screen.on .skip { animation: late 1.2s; }
+/* The sound, across from Skip: large enough for a thumb while it is off, and out of the way once it is on. */
+#s-scene .sound { position: absolute; left: var(--l); bottom: calc(var(--b) - 14px); padding: 0 24px 0 19px; }
+#s-scene .sound::before { content: ''; position: absolute; inset: -18px; }              /* a finger beside it must not skip the scene */
+[data-sound=off] #s-scene .sound { border-color: #fff; font-weight: 600; }
+[data-sound=on] #s-scene .sound { padding: 0; font-weight: 400; color: var(--dim); background: none; border-color: transparent; opacity: .8; text-shadow: 0 0 8px rgba(0, 0, 0, .8); }
+[data-device=touch][data-sound=off] #s-front .sound { min-height: 52px; padding: 0 20px 0 16px; font-size: 19px; font-weight: 500; color: #fff; background: rgba(6, 12, 17, .42); border: 1px solid var(--line); border-radius: 3px; text-shadow: none; }
 @keyframes late { 0%, 50% { opacity: 0; } }
 
 .hint {
@@ -502,7 +508,7 @@ dialog img { display: block; width: 100%; height: auto; -webkit-user-select: aut
 @media (orientation: portrait) { :root { --card-b: calc(var(--vh) * .52); } }
 @media (max-width: 560px) and (max-height: 720px) and (orientation: portrait) { :root { --dist: 50px; --card-b: 53vh; } }
 @media (max-width: 560px) and (orientation: portrait) { .score.long { font-size: calc(var(--score) * .79); } .score.longest { font-size: calc(var(--score) * .67); } }
-@media (max-width: 370px) { :root { --dist: 46px; } #touch { --k: .87px; } .top-right span { font-size: 0; } #track-end.on-line { display: none; } }
+@media (max-width: 370px) { :root { --dist: 46px; } #touch { --k: .87px; } [data-sound=on] .top-right span { font-size: 0; } #track-end.on-line { display: none; } }
 
 /* ---- phones held sideways ---- */
 

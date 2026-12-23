@@ -31,7 +31,7 @@
 <!-- Where each script is found: the stamp changes with its content, see tools/stamp.mjs. -->
 <script type="importmap">
   { "imports": {
-    "./js/audio.js": "./js/audio.js?393a7d15",
+    "./js/audio.js": "./js/audio.js?a29f3ad1",
     "./js/bot.js": "./js/bot.js?cb3e79b5",
     "./js/cinema.js": "./js/cinema.js?c82015c0",
     "./js/collide.js": "./js/collide.js?bb01a3b9",
@@ -42,7 +42,7 @@
     "./js/glsl.js": "./js/glsl.js?af6fd7b3",
     "./js/hull.js": "./js/hull.js?62aad873",
     "./js/input.js": "./js/input.js?e04b0cdb",
-    "./js/main.js": "./js/main.js?111ed980",
+    "./js/main.js": "./js/main.js?cbf7da32",
     "./js/post.js": "./js/post.js?70c3cf1c",
     "./js/radio.js": "./js/radio.js?ec0fe093",
     "./js/rng.js": "./js/rng.js?0ca388aa",
@@ -52,15 +52,15 @@
     "./js/ship.js": "./js/ship.js?65dd600c",
     "./js/sim.js": "./js/sim.js?133416af",
     "./js/textures.js": "./js/textures.js?d83aa899",
-    "./js/ui.js": "./js/ui.js?31d7c147",
+    "./js/ui.js": "./js/ui.js?c2e7e825",
     "./js/walls.js": "./js/walls.js?2ef8faa3",
     "./js/world.js": "./js/world.js?5d5c31e1",
     "./vendor/three.module.min.js": "./vendor/three.module.min.js?2f3e4881"
   } }
 </script>
-<link rel="modulepreload" href="js/main.js?111ed980">
+<link rel="modulepreload" href="js/main.js?cbf7da32">
 <link rel="modulepreload" href="vendor/three.module.min.js?2f3e4881">
-<link rel="stylesheet" href="css/style.css?dc78e8ed">
+<link rel="stylesheet" href="css/style.css?ef1a04c5">
 <script>
   function noGame(text) { document.documentElement.classList.add('no-gl'); if (text) document.getElementById('nope-text').textContent = text; }
   // Scripts of two versions met, in the minutes around an update: get the page once more. If that is no cure, say so.
@@ -107,7 +107,7 @@
   <!-- Loading and title are one screen: the arc is the progress bar, then it stays. -->
   <section class="screen on" id="s-front" data-on="loading title" aria-label="Arc Runner">
     <div class="top-right">
-      <button class="quiet" data-act="mute" aria-pressed="false"><svg class="icon"><use href="#i-sound"/></svg><span>Sound on</span></button>
+      <button class="quiet sound" data-act="mute" aria-pressed="false"><svg class="icon"><use href="#i-sound"/></svg><span>Sound on</span></button>
     </div>
     <p class="dare" id="dare" hidden><span id="dare-a"></span> <b id="dare-dist"></b> <span id="dare-b"></span></p>
     <h1 class="brand">
@@ -163,6 +163,7 @@
   <!-- The two scenes that are not flown. Any key, click or tap skips them; the button is there to say so. -->
   <section class="screen" id="s-scene" data-on="intro outro" aria-label="Scene">
     <button class="quiet skip" data-act="skip"><span>Skip</span></button>
+    <button class="btn sound" data-act="mute" aria-pressed="false"><svg class="icon"><use href="#i-sound"/></svg><span>Sound on</span></button>
   </section>
 
   <section class="screen" id="s-play" data-on="play" aria-label="Flight">
@@ -272,6 +273,6 @@
 </div>
 <noscript><p class="noscript">Arc Runner is a game, so it needs JavaScript. Turn it on and reload to fly.</p></noscript>
 
-<script type="module" src="js/main.js?111ed980" onerror="noGame('Arc Runner could not load. Check your connection, then reload the page.')"></script>
+<script type="module" src="js/main.js?cbf7da32" onerror="noGame('Arc Runner could not load. Check your connection, then reload the page.')"></script>
 </body>
 </html>
