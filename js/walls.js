@@ -173,9 +173,9 @@ export function raise(b, s, hs, to, list, { turn = false, more = null } = {}) {
     if (gold.kind === 'broken') { gx = lerp(to.x, gx, 0.4); gy = lerp(to.y, gy, 0.4); }
   }
   const own = [cut(b, s, hs, gold, gx, gy)];
-  // Now and then a second opening stands over or under the golden one.
-  // What more is needed is not the golden one over again.
+  // If the list is too short for the lane, this comes in addition: a slot, at another angle than the golden one.
   const unlike = () => opening(b, 'slit', rng.pick((turn ? [UP, Q, -Q] : [...b.rots, 0, UP]).filter((r) => Math.abs(rollDiff(r, gold.rot)) > 0.1)));
+  // Now and then a second opening stands over or under the golden one.
   const small = (o) => o.need === undefined && !['low', 'hang', 'open', 'broken'].includes(o.kind) && !o.dial;
   const other = rest.findIndex(small);
   if (small(gold) && other >= 0 && rest.length > 1 && Math.abs(gy) > 3.6 && rng.chance(0.4)) {
@@ -183,26 +183,29 @@ export function raise(b, s, hs, to, list, { turn = false, more = null } = {}) {
     if (room > 4) { rest.splice(other, 1); fit(o, wide + 2, Math.min(room, 7.6)); own.push(cut(b, s, hs, o, gx + rng.range(-1, 1), y)); }
   }
   columns.push(own);
+  // Some patterns know the place of the others too.
+  const fixed = rest.some((o) => o.at);
+  for (const o of rest) if (o.at) columns.push([cut(b, s, hs, o, o.at.x, o.at.y)]);
 
-  let fixed = false;
-  // What is left on each side goes to the others, one by one to where there is most room.
+  // Else what is left on each side goes to the others, one by one to where there is most room.
   const rim = gold.need ? 0 : wide, xa = Math.min(...own.map((e) => e.xa - 0.8), gx - rim), xb = Math.max(...own.map((e) => e.xb + 0.8), gx + rim);
   const sides = [{ a: L, b: xa, n: [] }, { a: xb, b: R, n: [] }], least = (col) => Math.max(...col.map((o) => (o.need ? o.need[0] + 0.4 : LEAST)));
   const all = () => own.length + sides[0].n.flat().length + sides[1].n.flat().length;
   const spare = (e) => e.n.reduce((w, col) => w - 2 * least(col), e.b - e.a);
-  for (const o of rest) if (o.at) { columns.push([cut(b, s, hs, o, o.at.x, o.at.y)]); fixed = true; }
   if (!fixed) for (const o of rest) {
     const side = spare(sides[1]) > spare(sides[0]) ? sides[1] : sides[0], fits = spare(side) >= 2 * least([o]);
     const over = small(o) && all() < 3 && (!fits || rng.chance(0.25)) ? sides.flatMap((e) => e.n).find((c) => c.length === 1 && small(c[0])) : undefined;
     if (over) over.push(o); else if (fits) side.n.push([o]);
   }
-  // No stretch wider than this stays shut.
+  // No wide stretch stays shut.
   if (!fixed) for (const e of sides) while ((e.b - e.a) / (e.n.length || 0.4) > 37 && spare(e) >= 2 * LEAST) e.n.push([more ? more() : unlike()]);
+  // Four are plenty.
+  for (const col of sides.flatMap((e) => e.n)) if (all() > 4 && col.length > 1) col.pop();
   for (const e of sides) {
-    const more = spare(e) / e.n.length / 2;
+    const slack = spare(e) / e.n.length / 2;
     let at = e.a;
     for (const col of e.n) {
-      const w = least(col) + more, two = col.length > 1, up = rng.sign();
+      const w = least(col) + slack, two = col.length > 1, up = rng.sign();
       for (const o of col) fit(o, w - 0.4, two ? 7.2 : 99);
       const half = Math.max(...col.map((o) => needs(o)[0])), play = clamp(w - 0.4 - half, 0, 6);
       // Where the lines straight through have been closed not long ago, so that nobody gets through wall after wall
@@ -213,7 +216,6 @@ export function raise(b, s, hs, to, list, { turn = false, more = null } = {}) {
         const age = Math.max(...col.map((o, j) => lane.age(s, u, v[j], o.u, o.v || 9)));
         if (age < best) { best = age; x = u; ys = v; }
       }
-      if (best > 5 * b.v && col[0].worth === 0 && !two && !turn && !more) col[0] = fit(unlike(), w - 0.4);
       columns.push(col.map((o, j) => cut(b, s, hs, o, x, ys[j], true)));
       at += 2 * w;
     }
