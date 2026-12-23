@@ -454,7 +454,7 @@ export class Cinema {
     const shot = t < CUT.fall ? 1 : t < CUT.bomb ? 2 : t < CUT.hit ? 3 : t < CUT.rise ? 4 : 5; if (shot !== this.shot) { this.shot = shot; this.cut = true; this.hall(shot === 5); }                                       // the hall costs nothing until it can be seen
 
     // The state of the reactor
-    const after = t - CUT.flash, rage = after > 0 ? 1 : 0, pull = clamp01((t - CUT.hit) / (CUT.flash - CUT.hit)), flash = after > 0 ? exp(-after * 5.5) : 0;
+    const after = t - CUT.flash, rage = after > 0 ? 1 : 0, pull = clamp01((t - CUT.hit) / (CUT.flash - CUT.hit)), flash = after > 0 ? exp(-after * 5.5) * (this.reduced ? 0.4 : 1) : 0;
     S.uCoreP.value.set(0, core, Z); S.uRage.value = rage; S.uPower.value = after > 0 ? 0 : 1 - pull * pull * 0.97;
     u.uStar.value = after > 0 ? 34 + 70 * (1 - exp(-after * 3)) : 34 * (1 - 0.86 * pull * pull); u.uHot.value = after > 0 ? 1 + 12 * flash : (1 - 0.6 * pull) + 6 * pull ** 8;
     S.uCoreR.value = max(20, u.uStar.value * 0.9);
@@ -471,9 +471,9 @@ export class Cinema {
     sc.motes = 0.5; sc.heat = 0; sc.wind.set(0, 0, 0); this.fall = 0; this.air.k = 0; this.blur = 0; bomb.visible = shot > 1 && shot < 4; this.ship.setVisible(shot !== 3);
     let boost = 0;
     if (shot === 1) {                           // down the shaft; it falls past us, out of the dark behind
-      const y = 655 - 270 * t - 60 * t * t, cy = y + track([[0, -26], [0.30, 0], [0.45, 7.5], [0.9, 26], [CUT.fall, 74]], t);
-      pos.set(-15 + 4 * t, cy, Z + 20 - 5 * t); const away = ease((t - 0.25) / 1.25);
-      this.place(mix(pos.x + 2.6, 2, away), y, mix(pos.z - 3.0, Z + 2, away), -PI / 2, 0.5, 2.9 - 1.6 * t, 260, 0.6); aim.set(mix(26, 0, ease(t / 1.3)), core, Z - mix(26, 0, ease(t / 1.3))); this.fall = -200;
+      const y = 655 - 270 * t - 60 * t * t, cy = y + track([[0, -20], [0.22, 0], [0.36, 6], [0.75, 11.5], [1.1, 23], [CUT.fall, 74]], t), wide = min(1, camera.aspect / 1.6);
+      pos.set(-15 + 4 * t, cy, Z + 20 - 5 * t); const away = min(1, max(0, cy - y) / 74) ** 1.4;
+      this.place(mix(pos.x + 2.6 - 0.3 * wide, 2, away), y, mix(pos.z - 3.2 + 2 * wide, Z + 2, away), -PI / 2, 0.5, 2.9 - 1.6 * t, 260, 0.6); aim.set(mix(26, 0, ease(t / 1.3)), core, Z - mix(26, 0, ease(t / 1.3))); this.fall = -200; const fade = this.post.final.uniforms.fade; fade.value = max(fade.value, ease(t / 0.3));
       this.frame(camera, pos, aim, 58, { up: this.up.set(sin(0.5 + t * 0.12), 0, -cos(0.5 + t * 0.12)), shake: 0.25 * exp(-(((t - 0.29) / 0.16) ** 2)) + 0.03 }); this.blur = 0.5;
     } else if (shot === 2) {                    // from below: the whole craft in the light of the core, the bomb under it
       const k = t - CUT.fall, y0 = 330 - 330 * k, out = max(0, t - 2.12), lift = 78 * out * out;
