@@ -286,6 +286,7 @@ const FIRE_FRAG = /* glsl */`
 // ---------------------------------------------------------------- the system
 export class Fx {
   constructor() {
+    this.still = matchMedia('(prefers-reduced-motion: reduce)').matches;      // no rush lines, then
     const u = this.u = {
       uT: { value: 0 }, uAt: { value: new THREE.Vector3() }, uRate: { value: 70 },
       uShard: { value: -1 }, uRoll: { value: 0 }, uBall: { value: -1 }, uRush: { value: 0 }, uAspect: { value: 1.6 }, uFlood: { value: 0 },
@@ -359,7 +360,7 @@ export class Fx {
       d.addScaledVector(c, dt); d.set(d.x % MOTE_BOX, d.y % MOTE_BOX, d.z % MOTE_BOX); c.sub(hold).multiplyScalar(0.016);
     }
     u.uMotes.value = scene ? scene.motes : max(0, fire * 1.1 - 0.06); u.uHeat.value = scene ? scene.heat : 1;
-    this.motes.visible = u.uMotes.value > 0.002; this.dust.visible = !scene; this.lines.visible = U.uBoost.value > 0.02 && !scene;
+    this.motes.visible = u.uMotes.value > 0.002; this.dust.visible = !scene; this.lines.visible = U.uBoost.value > 0.02 && !scene && !this.still;
     // The fire takes the ship: it rolls over the camera, then burns down to smoke behind the result.
     if (this.flood >= 0) { this.flood += dt; const t = this.flood; u.uFlood.value = t < 0.3 ? smooth(t / 0.3) : 1 - 0.93 * smooth((t - 0.5) / 0.9); }
     this.edge.visible = fire > 0.002 || u.uFlood.value > 0.002;

@@ -83,16 +83,17 @@ const SET_VERT = /* glsl */`
 const SET_FRAG = /* glsl */`
   uniform sampler2DArray uMapN, uMapC; ${AIR}
   in vec3 vW, vN, vT, vB; in vec2 vUv; in float vEdge; flat in vec4 vC; flat in vec3 vD;
+  float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(hash21(i), hash21(i+vec2(1.,0.)), f.x), mix(hash21(i+vec2(0.,1.)), hash21(i+vec2(1.,1.)), f.x), f.y); }
   void main(){
     float hit = smoothstep(uWave + 4., uWave - 4., vW.y);        // the shock has been here: the lamps are out, the alarm is on
     // Outside: the fire spreads through the ring both ways from its heart. Parts carry their place along it (0..1) as seed.
     float lit = uFront > 0. ? max(smoothstep(uFront + .004, uFront - .016, abs(vD.z - .52)), smoothstep(uMouth + .003, uMouth - .012, vD.z)) : 0.;
     if (vD.x < -.5) {
-      if (vD.y > 1.5) {                     // the fire inside. After the blast it goes to pieces and dies down
+      #ifdef BURN                           // the fire inside. After the blast it goes to pieces and dies down
         float q = n3(vW*.045 + vec3(0.,0.,uClock*2.2))*.6 + n3(vW*.17 - vec3(0.,uClock*3.1,0.))*.4, die = exp(-uTear*.33);
         if (uTear > .2 && n3(vW*.021 + 3.) + .25*n3(vW*.08) < .18 + (1. - die)*.85) discard;
         outColor = vec4(air(mix(vec3(2.6,.50,.06), vec3(7.,3.2,1.), q*q*1.6*die)*vC.a*lit*(.30 + 1.4*q)*(.12 + .88*die)*(vD.z < .1 ? .55 : 1.), vW), 1.); return;
-      }
+      #endif
       float beat = pow(.5 + .5*sin(uClock*7.2 - vW.y*.035 + vD.z*1.5), 3.);
       vec3 g = mix(vC.rgb*uPower, vec3(1.3,.075,.02)*(.10 + beat), hit*step(vD.y, .5))*vC.a;
       outColor = vec4(air(g, vW), 1.); return;
@@ -101,7 +102,7 @@ const SET_FRAG = /* glsl */`
     vec3 v = cameraPosition - vW; float dist = length(v), near = smoothstep(130., 20., dist); vec3 V = v/dist;
     vec2 nxy = (n0.xy*2.-1.) + (n1.xy*2.-1.)*.55*near;
     vec3 N = normalize(normalize(vN) + normalize(vT)*nxy.x*1.15 + normalize(vB)*nxy.y*1.15);
-    float big = n3(vec3(vUv*1.7, vD.z*31.))*.6 + n3(vec3(vUv*.31, vD.z*13.))*.4, on = vD.x > 4.5 && vD.x < 5.5 ? 0. : smoothstep(.75, .95, c0.a);
+    float big = n2(vUv*1.7 + vD.z*31.)*.6 + n2(vUv*.31 + vD.z*13.)*.4, on = vD.x > 4.5 && vD.x < 5.5 ? 0. : smoothstep(.75, .95, c0.a);
     vec3 alb = uHull*c0.r*vC.rgb*mix(.62, 1.28, big); alb = mix(alb, vec3(.62,.16,.03)*c0.r*.8, on);
     float rough = clamp(c0.g + (n1.b-1.)*-.1*near + (big-.5)*.12, .09, 1.), metal = c0.b, ao = n0.b*mix(1., n1.b, near*.6);
     vec3 col = arcShade(vW, N, V, alb, rough, metal, ao);
@@ -113,23 +114,31 @@ const SET_FRAG = /* glsl */`
     col += vec3(3.2,.95,.17)*uFire*(alb + .04)*ao*max(N.z*.85 + .15, 0.);                 // the fire that follows
     float w = (vW.y - uWave)/7.; col += (uCoreC*.35 + .3)*exp(-w*w)*(alb + .12)*ao;      // the shock front itself
     vec3 win = mix(mix(uLamp, vec3(.75,.92,1.1), .7)*uPower, vec3(1.6,.12,.03)*(.35 + .25*sin(uClock*7.2 - vW.y*.035)), hit);
-    win = mix(win, vec3(6.,1.9,.35)*(.5 + n3(vW*.03 + uClock*1.7)), lit);
+    if (lit > 0.) win = mix(win, vec3(6.,1.9,.35)*(.5 + n3(vW*.03 + uClock*1.7)), lit);
     col += win*n0.a*n0.a*(vC.a + lit*2.)*(1. + min(dist, 900.)*.0022);
     col += (uCoreC*.55 + .02)*vEdge*(1. + smoothstep(400., 60., dist));
     outColor = vec4(air(col, vW), 1.);
   }`;
 const SHAPES = { box: 'SHAPE_BOX', plain: 'SHAPE_BOX', cyl: 'SHAPE_CYL', arch: 'SHAPE_ARCH' }, materials = {};
-const setMaterial = (shape) => (materials[shape === 'plain' ? 'box' : shape] ??= arcMaterial({ vertex: SET_VERT, fragment: SET_FRAG, uniforms: S, defines: { [SHAPES[shape]]: 1 }, side: shape === 'arch' ? THREE.DoubleSide : THREE.FrontSide }));
+const setMaterial = (shape) => (materials[shape === 'plain' ? 'box' : shape] ??= arcMaterial({ vertex: SET_VERT, fragment: SET_FRAG, uniforms: S, defines: shape === 'fire' ? { SHAPE_ARCH: 1, BURN: 1 } : { [SHAPES[shape]]: 1 }, side: shape === 'arch' || shape === 'fire' ? THREE.DoubleSide : THREE.FrontSide }));
 
 // A piece of scenery with a transform of its own. Parts are described as for the world's pools.
 class Kit {
   constructor(sizes) {
     this.object = new THREE.Group(); this.pools = {};
-    for (const k in sizes) { const p = this.pools[k] = new Pool(k, sizes[k]); p.mesh.material = setMaterial(k); p.mesh.renderOrder = -5; this.object.add(p.mesh); }
+    for (const k in sizes) { const p = this.pools[k] = new Pool(k === 'fire' ? 'arch' : k, sizes[k]); p.mesh.material = setMaterial(k); p.mesh.renderOrder = -5; this.object.add(p.mesh); }
   }
   put(pool, o) { return this.pools[pool].add(o); }
   lamp(x, y, z, hx, hy, hz, col, gain, o) { return this.put('plain', { x, y, z, hx, hy, hz, layer: -1, tint: col, glow: gain, ...o }); }
   flush() { for (const p of Object.values(this.pools)) p.flush(); return this; }
+  // For sets that stay as they are: the parts a camera meets first are drawn first, so what they hide costs nothing.
+  sort(key) {
+    for (const p of Object.values(this.pools)) {
+      const n = p.data.length / p.max, rows = Array.from({ length: p.top }, (_, i) => p.data.slice(i * n, i * n + n)).sort((a, b) => key(a[0], a[1], a[2]) - key(b[0], b[1], b[2]));
+      rows.forEach((row, i) => p.data.set(row, i * n));
+    }
+    return this;
+  }
 }
 const glowing = (geometry, vertex, fragment, opts = {}, order = -4) => { const m = new THREE.Mesh(geometry, arcMaterial({ vertex, fragment, uniforms: { ...S, ...opts.uniforms }, ...opts.material })); m.frustumCulled = false; m.renderOrder = order; return m; };
 
@@ -225,7 +234,7 @@ function buildShaft() {
     }
     for (let k = 0; k < 5; k++) put(m * (w + 12), -26 + k * 13, DOOR.z + 13, 3.6, 2.6, 1.4, { layer: LAYER.greeble, uv: 10, bevel: 0.3 });
   }
-  return K.flush();
+  return K.sort((x, y) => -y).flush();
 }
 
 // Star, rings, bomb
@@ -289,7 +298,7 @@ function buildBoil(u) {
 // The way out is at angle 0, the reactor near the middle. Every part is loose, so that the blast can take it apart.
 const RING = { r: 1000, a: 3.95, h: 0.52 };
 function buildArc() {
-  const K = new Kit({ box: 3000, plain: 5200, arch: 160 }), r = new Rng('arc-hull-outside-3'), { r: R, a: A } = RING, T = (a = 0.75, b = 1.15) => { const t = r.range(a, b); return [t, t, t * 1.02]; };
+  const K = new Kit({ box: 3000, plain: 5200, fire: 160 }), r = new Rng('arc-hull-outside-3'), { r: R, a: A } = RING, T = (a = 0.75, b = 1.15) => { const t = r.range(a, b); return [t, t, t * 1.02]; };
   // One part at angle a, d from the middle line of the hull (outwards), z above its plane
   const part = (pool, a, d, z, hx, hy, hz, o = {}) => K.put(pool, { x: cos(a) * (R + d), y: sin(a) * (R + d), z, hx, hy, hz, q: o.tilt ? qMul(qAxis(0, 0, 1, a - PI / 2), o.tilt) : null, rot: a - PI / 2, layer: LAYER.panel, uv: 46, tint: T(), glow: 0.05, bevel: 0.5, len: 1, ...o, seed: clamp01(a / A) });
   const N = 116, step = A / N, W = R * step / 2;
@@ -315,7 +324,7 @@ function buildArc() {
     if (r.chance(0.55)) part('plain', a, r.range(-40, 40), r.sign() * r.range(63, 70), 0.7, 0.7, 0.7, { layer: -1, tint: r.chance(0.7) ? [1, 0.7, 0.35] : [0.5, 0.8, 1], glow: 7, edge: 1 });
   }
   // The fire inside, dark until it comes through: seen in every gap
-  for (let i = 0; i < 76; i++) { const a = i / 76 * A, o = { x: 0, y: 0, layer: -1, glow: 1, edge: 2, bevel: a, len: A / 76 + 0.002, seed: (i + 0.5) / 76 }; K.put('arch', { ...o, z: 0, hx: R, hy: 43, hz: 34 }); K.put('arch', { ...o, z: 0, hx: R, hy: 27, hz: 49 }); }
+  for (let i = 0; i < 76; i++) { const a = i / 76 * A, o = { x: 0, y: 0, layer: -1, glow: 1, edge: 2, bevel: a, len: A / 76 + 0.002, seed: (i + 0.5) / 76 }; K.put('fire', { ...o, z: 0, hx: R, hy: 43, hz: 34 }); K.put('fire', { ...o, z: 0, hx: R, hy: 27, hz: 49 }); }
   for (let i = 0; i < 26; i++) {                   // bare ribs and torn deck at both broken ends
     const m = i % 2, a = m ? A + r.range(0, 0.05) : -r.range(0, 0.05), q = r.range(0, TAU);
     part('box', a, cos(q) * 46, sin(q) * 58, r.range(12, 46), r.range(1, 3), r.range(1, 5), { layer: LAYER.rib, uv: 16, tilt: qAxis(r.range(-1, 1), r.range(-1, 1), r.range(-1, 1), r.range(0, 0.6)) });
@@ -420,12 +429,12 @@ export class Cinema {
   skip() { this.t = this.active === 'intro' ? 1e3 : max(this.t, OUT.end); }
   end() {
     if (!this.active) return;
-    if (this.active === 'outro') { this.show(null); this.hall(true); this.post.rays.uniforms.knee.value = 0.5; }
+    this.hall(true); if (this.active === 'outro') { this.show(null); this.post.rays.uniforms.knee.value = 0.5; }
     this.active = null; this.actor = null; this.post.aim = null; this.post.final.uniforms.expo.value = 1; this.ship.setVisible(true); this.bomb.object.visible = false; S.uTear.value = 0; S.uFront.value = -1;
   }
   // While a run is on: the set behind the start is put away once it is out of sight.
   tidy(sim) { if (this.object.visible && sim.ship.s > 30) this.show(null); }
-  hall(on) { const w = this.world; for (const p of Object.values(w.pools)) p.mesh.visible = on; w.shafts.mesh.visible = on; }
+  hall(on) { const w = this.world, b = w.bursts; for (const m of [...Object.values(w.pools).map((p) => p.mesh), w.shafts.mesh, b?.puffs, b?.pieces]) if (m) m.visible = on; }
 
   frame(camera, pos, aim, fov, { roll = 0, up = null, shake = 0 } = {}) {
     const a = this.reduced ? shake * 0.15 : shake, t = this.t, tall = camera.aspect < 1 ? min(1, (1 - camera.aspect) / 0.55) : 0;
@@ -442,7 +451,7 @@ export class Cinema {
     this.cue(0, 'dive'); this.say(0.75, 'drop'); this.cue(1.98, 'release'); this.cue(CUT.bomb, 'fall'); this.cue(CUT.hit, 'impact'); this.cue(CUT.flash + 0.6, 'alarm');
     this.say(CUT.flash + 0.26, 'hit'); this.say(6.3, 'out'); this.cue(CUT.ignite, 'ignite'); this.cue(CUT.launch, 'launch');
     this.at(CUT.launch, 'light', () => this.fx.handle({ type: 'boost', on: true }, this.actor));
-    const shot = t < CUT.fall ? 1 : t < CUT.bomb ? 2 : t < CUT.hit ? 3 : t < CUT.rise ? 4 : 5; if (shot !== this.shot) { this.shot = shot; this.cut = true; }
+    const shot = t < CUT.fall ? 1 : t < CUT.bomb ? 2 : t < CUT.hit ? 3 : t < CUT.rise ? 4 : 5; if (shot !== this.shot) { this.shot = shot; this.cut = true; this.hall(shot === 5); }                                       // the hall costs nothing until it can be seen
 
     // The state of the reactor
     const after = t - CUT.flash, rage = after > 0 ? 1 : 0, pull = clamp01((t - CUT.hit) / (CUT.flash - CUT.hit)), flash = after > 0 ? exp(-after * 5.5) : 0;
