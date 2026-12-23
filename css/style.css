@@ -387,7 +387,7 @@ dialog img { display: block; width: 100%; height: auto; -webkit-user-select: aut
   [data-device=touch] .fit { bottom: auto; top: calc(100% + 36px); }
   [data-device=touch] .toasts { bottom: auto; top: calc(100% + 86px); }
   [data-device=touch] .toast { bottom: auto; top: var(--at); }
-  [data-device=touch] .lane0 { --at: 66px; }
+  [data-device=touch] .lane0 { --at: 82px; }
   [data-device=touch] .lane1 { --at: 30px; }
   [data-device=touch] .lane2 { --at: 0px; }
 }
