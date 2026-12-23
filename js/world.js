@@ -268,7 +268,7 @@ export class World {
     const next = sim.nextGate, S = sim.ship.s, t = U.uTime.value;
     for (const e of this.gates) {
       const d = e.g.s - S; if (d > 900) continue;
-      const active = next && next.id === e.g.id, fit = active ? sim.align * sim.align : 0;
+      const active = next && next.id === e.g.id, fit = active ? sim.align * sim.align * (e.g.worth === 0 ? 0.35 : 1) : 0;      // a window stays calm
       e.hit = Math.max(0, e.hit - dt * 2.5);
       const key = active || e.hit > 0 ? -1 : 1; if (key === 1 && e.state === 1) continue; e.state = key;
       const near = 1 - Math.min(1, Math.max(0, d) / 700), { col } = e, f = Math.min(1, fit + e.hit), R = col[0] + (ARC[0] - col[0]) * f, G = col[1] + (ARC[1] - col[1]) * f, B = col[2] + (ARC[2] - col[2]) * f;
