@@ -19,7 +19,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 const HALF = LANE / 2;              // a lane builds this far to either side of its middle
 const TALL = 90;                    // walls and pillars run this far up and down: past floor and ceiling
-const RUN_IN = 260;                 // empty start of a run
+const RUN_IN = 300;                 // empty start of a run
 const RUN_OUT = 300;                // nothing solid this close to the way out
 const CLEAR_AFTER = 200;            // empty after a gateway
 const CLEAR_BEFORE = 160;           // empty before the next one
@@ -135,7 +135,8 @@ class Builder {
     this.lane = lane; this.course = lane.course; this.path = lane.path; this.type = type; this.rng = rng;
     this.L = lane.L; this.R = lane.R;                // the strip it may build in
     this.s0 = s0; this.hi = hi; this.easy = easy; this.bulk = bulk;
-    this.v = speedAt(s0 + 500);                      // a little fast, so times err on the kind side
+    this.v = speedAt(s0 + 1000);                     // a little fast, so times err on the kind side
+    this.pitch = Math.max(14, 0.1 * this.v);         // from one pickup of a run to the next
     // Lanes are not equally hard at the same place. The harder ones pay better.
     this.heat = bulk || easy ? 0 : rng.pick([-0.16, -0.05, 0.05, 0.16]);
     this.d = clamp(difficultyAt(s0) + this.heat, 0, 1);
@@ -260,7 +261,7 @@ class Builder {
   // A run of pickups on the golden path that ends at `s`.
   cellRun(s, n = this.rng.int(4, 8)) {
     for (let k = n - 1; k >= 0; k--) {
-      const cs = s - k * 14;
+      const cs = s - k * this.pitch;
       if (cs < this.s0 + 20 || cs > this.path.last.s) continue;
       this.path.at(cs, at);
       this.cells.push({ id: this.course.cellId++, s: cs, x: at.x, y: at.y, taken: false });
@@ -269,8 +270,8 @@ class Builder {
 
   // A line of pickups through the gateway, so that the longest empty stretch still asks for a hand on the stick.
   welcome() {
-    const stop = Math.min(this.s0 + 108, ...this.cells.map((c) => c.s - 14));
-    for (let s = this.s0 + 24; s <= stop; s += 14) {
+    const stop = Math.min(this.s0 + 30 + 6 * this.pitch, ...this.cells.map((c) => c.s - this.pitch));
+    for (let s = this.s0 + 24; s <= stop; s += this.pitch) {
       this.path.at(s, at);
       this.cells.push({ id: this.course.cellId++, s, x: at.x, y: at.y, taken: false });
     }
@@ -331,7 +332,7 @@ function nextRot(b) {
 // A city of cubes on a lattice. Streets run straight through it and get blocked one after the other: the
 // street you are in is always the next one to close.
 function blocks(b) {
-  const { rng, d, looks } = b, beat = b.easy ? 1.3 : b.between(1.02, 0.76), gx = 8.5, gy = 7;
+  const { rng, d, looks } = b, beat = b.easy ? 1.45 : b.between(1.02, 0.76), gx = 8.5, gy = 7;
   const n = b.easy ? 4 : rng.int(4, 5), reach = b.reach(beat), x0 = b.x, y0 = b.y;
   b.turn(0, b.front);
   const rows = [], pts = [];
@@ -358,7 +359,7 @@ function blocks(b) {
   for (const r of rows) cube(r.s, r.x + rng.range(-0.6, 0.6), r.y + rng.range(-0.6, 0.6), rng.range(2.6, 3.7));
   // Then the rest of the city, in random order, so that a full budget thins it evenly. In reach the cubes
   // keep to the lattice, right up to the borders of the lane. Above and below they grow into giants.
-  const fill = b.easy ? 0.24 : b.between(0.33, 0.42), lots = [];
+  const fill = b.easy ? 0.18 : b.between(0.33, 0.42), lots = [];
   for (const r of rows) {
     const near = () => r.s + rng.range(-0.3, 0.3) * gap;
     for (let i = -7; i <= 7; i++) for (let j = -3; j <= 3; j++) {
@@ -469,7 +470,7 @@ const shapes = (b, round) => ({
 function pillars(b) {
   const { rng, looks, info } = b, round = looks.round && rng.chance(0.7), slab = !round && rng.chance(0.4);
   slalom(b, {
-    axis: 'x', rows: b.easy ? 4 : rng.int(5, 7), beat: b.easy ? 1.3 : b.between(1.0, 0.76), step: b.easy ? [6.2, 7.4] : undefined,
+    axis: 'x', rows: b.easy ? 4 : rng.int(5, 7), beat: b.easy ? 1.45 : b.between(1.0, 0.76), step: b.easy ? [6.2, 7.4] : undefined,
     narrow: b.easy ? 0 : b.between(0.3, 0.45), must: !b.easy && info.def.id === 'spine',
     swap: b.d > 0.5 && rng.chance(0.35),
     hs: () => slab ? rng.range(3, 5) : rng.range(1.6, 3), slim: b.between(2.36, 1.9), wide: [3.6, 4.6], gap: b.easy ? [9.4, 11] : [6.2, 8],
@@ -480,7 +481,7 @@ function pillars(b) {
 function beams(b) {
   const { rng, looks } = b;
   slalom(b, {
-    axis: 'y', rows: b.easy ? 4 : rng.int(5, 6), beat: b.easy ? 1.3 : b.between(1.0, 0.76),
+    axis: 'y', rows: b.easy ? 4 : rng.int(5, 6), beat: b.easy ? 1.45 : b.between(1.0, 0.76),
     narrow: b.easy ? 0 : b.between(0.25, 0.4), swap: !b.easy && b.d > 0.15 && rng.chance(0.45), miss: 0.3,
     hs: () => rng.range(1.2, 2.6), slim: b.between(2.36, 1.75), wide: [3.4, 4.4], gap: [6.8, 8.6],
     ...shapes(b, looks.round && rng.chance(0.4)),
@@ -566,7 +567,7 @@ function knife(b) {
   const { rng, d, info, L, R } = b;
   const rot = d > 0.2 && rng.chance(info.lap > 0 ? 0.35 : 0.2) ? 0 : UP;
   const ux = Math.cos(rot), uy = Math.sin(rot), G = b.between(1.45, 1.12);
-  const len = Math.min(clamp(b.m(rng.range(1.75, 2.3)), 120, 260), b.hi - b.front);
+  const len = Math.min(clamp(b.m(rng.range(1.75, 2.3)), 160, 420), b.hi - b.front);
   const front = b.front, back = front + len, s = front + len / 2;
   const c = b.hop(3, Math.min(9, b.reach((front - b.s0) / b.v - 0.15)), 14, 4);
   b.lean = c.x - b.x;
@@ -601,7 +602,7 @@ function knife(b) {
   b.gate(front + 2, c.x, c.y, rot, reach, G, 'gap');
   // The way out counts too: `from` tells the aim assist that the whole crack belongs to this gate.
   b.gate(back - 2, c.x + ux * w, c.y + uy * w, rot, reach, G, 'gap').from = front;
-  if (b.treat(0.7)) b.cellRun(back - b.m(0.15), clamp(Math.floor(len / 14) - 2, 4, 9));
+  if (b.treat(0.7)) b.cellRun(back - b.m(0.15), clamp(Math.floor(len / b.pitch) - 2, 4, 9));
   b.blocked = true;
 }
 
@@ -725,7 +726,7 @@ function pistons(b) {
 
 // Threads of light: loose ladders strung between posts, barred windows that fit at one roll only, and wheels of light that turn.
 function lasers(b) {
-  const { rng, d, easy } = b, n = easy ? 4 : rng.int(5, 7), beat = easy ? 1.3 : b.between(1.0, 0.78), WINDOW = 9;
+  const { rng, d, easy } = b, n = easy ? 4 : rng.int(5, 7), beat = easy ? 1.45 : b.between(1.0, 0.78), WINDOW = 9;
   b.turn(0, b.front);
   const line = (s, x, y, half, rot, motion = null) => b.prim(s, x, y, 0.06, half, 0.06, 'laser', { rot, shape: 'cylX', motion });
   const rows = [];
@@ -913,7 +914,7 @@ export class Course {
     if (plan) return plan;
     this.plans.set(n, plan = []);
     const [lo, hi] = this.room(n), rng = new Rng(hashSeed(`${this.seed}/hall/${n}`));
-    const v = speedAt(n * SECTOR_LEN + 1500), d = difficultyAt(n * SECTOR_LEN + 1500), rots = MIX[sectorInfo(n).def.id].rots;
+    const v = speedAt(n * SECTOR_LEN + 2500), d = difficultyAt(n * SECTOR_LEN + 2500), rots = MIX[sectorInfo(n).def.id].rots;
     const wall = (rot, L = lerp(8, 5, d) * rng.range(0.95, 1.08), G = lerp(1.2, 0.86, d)) => {
       // Neighbours ask for different angles, so there is always a choice.
       const list = [];
@@ -922,12 +923,12 @@ export class Course {
     };
     if (n === 0 && this.start === 0) {                  // the lessons
       const a = { clear: 0, hop: 6, walls: [wall(0, 8, 1.4)] }, b = { clear: 0, hop: 7, walls: [wall(UP, 8, 1.24)] };
-      a.walls[0].s = 1390; a.clear = 1390 - 2.1 * v;
+      a.walls[0].s = 2250; a.clear = 2250 - 2.1 * v;
       b.walls[0].s = a.walls[0].s + 3.6 * v; b.clear = a.walls[0].s;
       plan.push(a, b);
       return plan;
     }
-    const count = v < 125 && rng.chance(0.5) ? 3 : 2, lead = v * lerp(1.95, 1.2, d), after = v * 1.3;
+    const count = v < 200 && rng.chance(0.5) ? 3 : 2, lead = v * lerp(1.95, 1.2, d), after = v * 1.3;
     let used = 0;
     for (let i = 0; i < count; i++) {
       const walls = [wall()], b = { clear: 0, hop: 11, walls, depth: 2 * walls[0].hs, open: null };
@@ -936,7 +937,7 @@ export class Course {
       plan.push(b); used += lead + b.depth + after;
     }
     // The last one often stands right before the gateway, which leaves the lanes more room of their own.
-    const last = v > 130 || rng.chance(0.6), parts = Array.from({ length: count + (last ? 0 : 1) }, () => rng.range(0.85, 1.15));
+    const last = v > 205 || rng.chance(0.6), parts = Array.from({ length: count + (last ? 0 : 1) }, () => rng.range(0.85, 1.15));
     const free = (hi - lo - used + (last ? after : 0)) / parts.reduce((p, q) => p + q, 0);
     let s = lo;
     plan.forEach((b, i) => {
@@ -952,7 +953,7 @@ export class Course {
   grow(lane) {
     const n = this.sectorAt(lane.end), base = n * SECTOR_LEN, [lo, end] = this.room(n), s0 = Math.max(lane.end, base);
     const bulk = this.plan(n).find((b) => b.walls[0].s > s0), hi = bulk ? bulk.clear : end;
-    const { def, lap } = sectorInfo(n), v = speedAt(s0 + 500);
+    const { def, lap } = sectorInfo(n), v = speedAt(s0 + 1000);
     const rng = new Rng(hashSeed(`${this.seed}/${lane.k}/${lane.count}`));
     const lesson = this.start === 0 && n === 0;
     const room = (hi - Math.max(lo, s0 + (lane.blocked ? 1.3 : 1.15) * v)) / v;      // seconds of space for obstacles

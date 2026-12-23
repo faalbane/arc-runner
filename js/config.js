@@ -22,7 +22,7 @@ export const WALL_X = 184;
 export const ESCAPE = 100000;
 
 // Cruising speed depends only on distance flown, so the course generator knows it in advance. Boost comes on top.
-export const SPEED = { start: 84, gain: 118, scale: 15000 };
+export const SPEED = { start: 130, gain: 130, scale: 13000 };
 export const speedAt = (s) => SPEED.start + SPEED.gain * (1 - Math.exp(-Math.max(0, s) / SPEED.scale));
 
 // Sideways handling.
@@ -41,9 +41,9 @@ export const BOOST = { gain: 0.5, up: 0.16, down: 0.4, burn: 1 / 3, regen: 1 / 1
 
 // The fire behind. It starts `lead` metres back and gains on a cruising ship, by close[0] m/s at first and nearly
 // close[1] in the end. A lead over `most` is not banked. Under `near` metres it can be seen, felt and heard.
-export const BLAST = { lead: 480, most: 520, close: [2.5, 28], near: 280 };
+export const BLAST = { lead: 660, most: 700, close: [4, 34], near: 460 };
 
-export const SECTOR_LEN = 2500;                  // forty of them to the way out
+export const SECTOR_LEN = 4000;                  // twenty-five of them to the way out
 export const REBASE = 4096;   // render-space origin shift; every repeating length must divide this
 export const VIEW_AHEAD = 1500;
 export const VIEW_BEHIND = 60;
