@@ -16,6 +16,7 @@ export const qMul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * 
 export const ALONG_S = qAxis(1, 0, 0, PI / 2), ALONG_X = qAxis(0, 0, 1, PI / 2);
 const TRUSS_S = qAxis(0, 1, 0, PI / 2);           // a truss lies along x: turn it to run down the hall
 
+const END = ESCAPE - 30;                          // the hull stops here, a breath before the way out counts as reached
 const RED = [1, 0.05, 0.03], HOT = [1, 0.32, 0.06];
 const BORDERS = [-108, -36, 36, 108];             // where one lane meets the next: rails, keels and pillars stand here
 const COLUMNS = [-180, ...BORDERS, 180];
@@ -29,7 +30,11 @@ class Kit {
   constructor(w, own, r, s0, k, n) { Object.assign(this, { w, own, r, s0, k, n, L: LAMPS[k], A: ACCENTS[k], far: s0 / ESCAPE, high: w.high }); }
   // t: brightness of the surface, a number or a range
   put(pool, x, y, s, hx, hy, hz, layer, uv, { t, ...o } = {}) {
-    if (s > ESCAPE - 3) return -1;
+    const e = o.q === ALONG_S ? hy : o.q === TRUSS_S ? hx : hz;
+    if (s + e > END) {                              // cut off what would stick out into open space
+      const a = s - e, h = (END - a) / 2; if (h < 0.5) return -1;
+      s = a + h; if (o.q === ALONG_S) hy = h; else if (o.q === TRUSS_S) hx = h; else hz = h;
+    }
     const { r } = this, v = t === undefined ? r.range(0.7, 1.1) : typeof t === 'number' ? t : r.range(t[0], t[1]);
     return this.w.put(this.own, pool, { x, y, z: this.w.z(s), hx, hy, hz, layer, uv, tint: [v, v, v], seed: r.next(), ...o });
   }
@@ -43,9 +48,11 @@ class Kit {
   // lattice girders, thick: width of the bars
   trussX(x, y, s, h, hy, hz, thick, o) { return this.put('truss', x, y, s, h, hy, hz, Y.rib, 18, { bevel: thick, ...o }); }
   trussS(x, y, s, h, hy, hx, thick, o) { return this.put('truss', x, y, s, h, hy, hx, Y.rib, 18, { bevel: thick, q: TRUSS_S, ...o }); }
-  light(x, y, s, hx, hy, hs, col, gain, o) { return s > ESCAPE - 3 ? -1 : this.w.put(this.own, 'plain', { x, y, z: this.w.z(s), hx, hy, hz: hs, layer: -1, tint: col, glow: gain, seed: this.r.next(), ...o }); }
+  light(x, y, s, hx, hy, hs, col, gain, o) { return this.put('plain', x, y, s, hx, hy, hs, -1, 1, { tint: col, glow: gain, ...o }); }
+  // the surface of something molten: glsl in hull.js moves it
+  molten(x, y, s, hx, hy, hs, gain, o) { return this.light(x, y, s, hx, hy, hs, HOT, gain, { layer: -4, ...o }); }
   arc(x, y, s, R, hy, hz, from, len, col, gain) { return this.w.put(this.own, 'arch', { x, y, z: this.w.z(s), hx: R, hy, hz, layer: -1, tint: col, glow: gain, bevel: from, len, seed: this.r.next() }); }
-  shaft(x, y, s, dx, dy, ds, r0, r1, col, gain) { if (s < ESCAPE - 3) this.w.shaft(this.own, x, y, s, dx, dy, ds, r0, r1, col, gain); }
+  shaft(x, y, s, dx, dy, ds, r0, r1, col, gain) { if (s < END) this.w.shaft(this.own, x, y, s, dx, dy, ds, r0, r1, col, gain); }
   // An alarm beacon: a red lamp and two beams sweeping round.
   beacon(x, y, s, reach = 70) {
     this.light(x, y, s, 0.7, 0.7, 0.7, RED, 14, { layer: -2 });
@@ -224,21 +231,21 @@ const SCENES = {
     for (let i = 0; i < 6; i++) { for (let j = 0; j < 8; j++) { const a = 0.76 + j * 0.232; b.box(Math.cos(a) * (R + 38), cy + Math.sin(a) * (R + 38), s0 + 21.3 + i * 42.67, r.range(12, 24), 32, 20.5, r.weighted([[Y.pipes, 4], [Y.greeble, 4], [Y.rib, 3], [Y.windows, 1]]), r.pick([46, 64]), { rot: a, t: [0.6, 1.1], glow: 2.6, bevel: 1 }); } if (i % 2) yield; }
     // the rivers
     for (const c of [-144, 0, 144]) {
-      b.light(c, floor - 6, s0 + 128, 17, 1, 128, HOT, 2.6);
+      b.molten(c, floor - 6, s0 + 128, 17, 1, 128, 3);
       for (const m of SIDES) { b.box(c + m * 20, floor - 3, s0 + 128, 3.4, 7, 127.6, Y.hazard, 26, { t: 0.6, bevel: 1 }); b.light(c + m * 16.4, floor - 4.7, s0 + 128, 0.4, 0.4, 128, [1, 0.6, 0.2], 7); }
-      for (let i = 0; i < 14; i++) b.plain(c + r.range(-14, 14), floor - 5.4, s0 + r.range(0, 256), r.range(1.5, 7), r.range(0.4, 1.1), r.range(2, 9), Y.rock, 14, { tint: [0.3, 0.26, 0.25] });
+      for (let i = 0; i < 14; i++) b.plain(c + r.range(-14, 14), floor - 5.4, s0 + r.range(0, 256), r.range(1.5, 7), r.range(0.4, 1.1), r.range(2, 9), Y.rock, 14, { tint: [0.3, 0.26, 0.25], rot: r.range(-0.1, 0.1) });
       for (let i = 0; i < 3; i++) b.shaft(c + r.range(-12, 12), floor - 5, s0 + r.range(0, 256), r.range(-10, 10), r.range(45, 80), 0, 16, 34, HOT, 0.08);
       if (r.chance(0.7)) b.trussX(c, floor + 12, s0 + r.range(20, 236), 27, 2.4, 2.4, 0.5);
     }
     yield;
     // the islands: presses, tanks, stacks
     for (const c of [-72, 72]) {
-      for (let i = 0; i < 4; i++) b.plain(c, floor - 5 + r.range(-0.8, 0), s0 + 32 + i * 64, 50, 4, 31.7, r.pick([Y.panel, Y.rib, Y.hazard]), 46, { t: [0.45, 0.65], glow: 0.8 });
-      for (let i = 0; i < 26; i++) {
+      for (let i = 0; i < 4; i++) b.plain(c, floor - 5 + r.range(-0.8, 0), s0 + 32 + i * 64, 50, 4, 31.7, r.pick([Y.panel, Y.rib, Y.hazard]), 46, { t: [0.8, 1.1], glow: 0.8 });
+      for (let i = 0; i < (b.high ? 34 : 20); i++) {
         const x = c + r.range(-44, 44), s = s0 + r.range(6, 250), kind = r.next();
-        if (kind < 0.3) { const a = r.range(3, 9), h = r.range(6, 15); b.post(x, floor + h, s, a, h, r.pick([Y.rib, Y.panel, Y.pipes]), 22); b.post(x, floor + 2 * h + 0.6, s, a * 0.72, 0.7, -1, 1, { tint: HOT, glow: r.chance(0.5) ? 4 : 0.2 }); }
+        if (kind < 0.3) { const a = r.range(3, 9), h = r.range(6, 15); b.post(x, floor + h, s, a, h, r.pick([Y.rib, Y.panel, Y.pipes]), 22); b.post(x, floor + 2 * h + 0.6, s, a * 0.72, 0.7, r.chance(0.45) ? -4 : Y.greeble, 9, { tint: HOT, glow: 4 }); for (let j = 1; j < 3; j++) b.post(x, floor + h * j * 0.66, s, a + 0.4, 0.5, Y.rib, 8, { t: 1 }); }
         else if (kind < 0.42) b.post(x, floor + 16, s, r.range(1.2, 2.4), 17, Y.rib, 14);
-        else { const h = r.range(3, 13); b.box(x, floor + h, s, r.range(3, 11), h, r.range(4, 13), r.pick([Y.greeble, Y.pipes, Y.hazard, Y.greeble]), r.pick([24, 34]), { glow: 2.4, bevel: 0.6 }); }
+        else { const h = r.range(3, 13); b.box(x, floor + h, s, r.range(3, 11), h, r.range(4, 13), r.pick([Y.greeble, Y.pipes, Y.hazard, Y.greeble]), r.pick([24, 34]), { glow: 3, bevel: 0.6, t: [0.9, 1.4] }); if (r.chance(0.3)) b.light(x, floor + 2 * h + 0.3, s, r.range(1, 4), 0.2, 0.3, L, 6); }
       }
       for (let i = 0; i < 4; i++) { const x = c + r.range(-40, 40); b.barS(x, floor + r.range(3, 26), s0 + 128, r.range(0.6, 2.2), 128, Y.pipes, 20); }
       yield;
@@ -246,17 +253,17 @@ const SCENES = {
     // furnace mouths in the walls, pouring
     for (const m of SIDES) for (let i = 0; i < 2; i++) {
       const s = s0 + 64 * (i * 2 + 1) + r.range(-20, 20), y = -16, q = ALONG_X;
-      b.put('cyl', m * (F + 9), y, s, 25, 8.6, 25, Y.rib, 22, { q, t: 0.9 }); b.put('cyl', m * (F + 7.2), y, s, 18, 7, 18, -1, 1, { q, tint: HOT, glow: 4.5 });
+      b.put('cyl', m * (F + 9), y, s, 25, 8.6, 25, Y.rib, 22, { q, t: 0.9 }); b.put('cyl', m * (F + 7.2), y, s, 18, 7, 18, -4, 1, { q, tint: HOT, glow: 4 });
       for (let j = 0; j < 6; j++) { const a = j / 6 * PI; b.plain(m * (F + 0.7), y, s, 0.5, 19, 0.7, Y.rib, 10, { q: qAxis(1, 0, 0, a), t: 0.35 }); }        // the grate over it
       b.shaft(m * (F + 1), y, s, -m * 90, 8, 0, 15, 34, HOT, 0.14);
-      if (r.chance(0.7)) { b.light(m * (F - 1.2), (floor - 24) / 2 - 6, s, 0.7, (-24 - floor) / 2 + 4, r.range(2, 5), [1, 0.5, 0.14], 6); b.shaft(m * (F - 3), floor - 4, s, -m * 6, 44, 0, 9, 20, HOT, 0.25); }
+      if (r.chance(0.7)) { b.molten(m * (F - 1.2), (floor - 24) / 2 - 6, s, 0.7, (-24 - floor) / 2 + 4, r.range(3, 6), 6); b.shaft(m * (F - 3), floor - 4, s, -m * 6, 44, 0, 9, 20, HOT, 0.25); }
     }
     // cranes with ladles under the vault
     for (let i = 0; i < 2; i++) {
       const s = s0 + 40 + i * 128 + r.range(-20, 40), y = 66;
       for (const c of [-72, 0, 72]) b.trussX(c, y, s, 36, 4, 4, 0.8, { t: 0.8 });
       const x = r.range(-96, 96), h = r.range(38, 46);
-      b.post(x, h, s, 9, 7.5, Y.rib, 16, { t: 0.8 }); b.post(x, h + 7.6, s, 8, 0.3, -1, 1, { tint: HOT, glow: 7 }); b.post(x, h - 7.7, s, 5, 0.4, -1, 1, { tint: HOT, glow: 1.6 });
+      b.post(x, h, s, 9, 7.5, Y.rib, 16, { t: 0.8 }); b.post(x, h + 7.6, s, 8, 0.3, -4, 1, { tint: HOT, glow: 5 }); b.post(x, h - 7.8, s, 5, 0.5, Y.rib, 8, { t: 0.9 }); b.post(x, h + 5, s, 9.5, 0.8, Y.rib, 8, { t: 1.1 });
       for (const m of SIDES) b.post(x + m * 9.5, (h + y) / 2, s, 0.45, (y - h) / 2, Y.rib, 8); b.box(x, y + 5, s, 12, 2.4, 6, Y.hazard, 16);
       b.shaft(x, h + 8, s, 0, 40, 0, 8, 18, HOT, 0.3);
     }
@@ -277,8 +284,8 @@ const SCENES = {
       yield;
     }
     for (const x of BORDERS) {                      // low stones under the lane borders, and slabs let down from above
-      for (let i = 0; i < 4; i++) if (r.chance(0.8)) { const h = r.range(7, 14.4); both(x, FLOOR + h, s0 + 32 + i * 64, r.range(1.3, 2.2), h, r.range(8, 21), 30, { glow: 1.2 }); }
-      if (r.chance(0.75)) { const y = r.range(27, 70), h = 130; both(x + r.range(-3, 3), y + h, s0 + r.range(20, 236), r.range(2.4, 5), h, r.range(8, 20), 70, { glow: 1 }); }
+      for (let i = 0; i < 4; i++) if (r.chance(0.88)) { const h = r.range(8, 14.4); both(x, FLOOR + h, s0 + 32 + i * 64, r.range(1.3, 2.2), h, r.range(8, 21), 30, { glow: 1.2 }); }
+      for (let i = 0; i < 2; i++) if (r.chance(0.8)) { const y = r.chance(0.5) ? r.range(24, 34) : r.range(34, 80), h = 130; both(x + r.range(-3, 3), y + h, s0 + 128 * i + r.range(16, 112), r.range(2.2, 5), h, r.range(8, 24), 70, { glow: 1 }); }
     }
     yield;
     for (const c of LANES) {
@@ -384,24 +391,24 @@ const SCENES = {
 // Between sectors: a bulkhead across the whole hall. Its blast doors stopped half way: teeth above and below, and
 // an opening as wide as the hall between them.
 function* gateway(b, n) {
-  const { r } = b, s = n * SECTOR_LEN, k = sectorInfo(n).index, col = ACCENTS[k], lamp = LAMPS[k], end = s >= ESCAPE;
+  const { r } = b, s = n * SECTOR_LEN, k = sectorInfo(Math.min(n, LAST)).index, col = ACCENTS[k], lamp = LAMPS[k], out = n > LAST;
   b.L = lamp; b.k = k;
-  const at = end ? s - 34 : s;                      // the last one stands on this side of the way out
+  const at = Math.min(s, END - 27);                 // the last one stands on this side of the way out
   for (const m of SIDES) {
-    // frames one behind the other, each a step further out
-    for (const [h, half, ds, hs, layer, uv] of [[27, 9, 0, 26, Y.rib, 24], [45, 11, 4, 20, Y.greeble, 44], [66, 13, 0, 16, Y.hazard, 40], [98, 22, 6, 11, Y.windows, 90], [170, 52, 8, 9, Y.windows, 110]])
+    // frames one behind the other, each a step further out. The last one has gaps: the light of the sun comes through
+    for (const [h, half, ds, hs, layer, uv] of [[34, 8, 0, 26, Y.rib, 24], [50, 10, 4, 20, Y.greeble, 44], [70, 12, 0, 16, Y.hazard, 40], [out ? 98 : 93, out ? 20 : 22, 6, 11, Y.windows, 90], [out ? 170 : 134, 60, 8, 9, Y.windows, 110]])
       for (const c of LANES) b.box(c * 1.12, m * (h + half), at + ds, 40.2, half, hs, layer, uv, { t: [0.65, 0.85], glow: 2, bevel: 0.8 });
-    for (const [x, half, hs, layer, uv] of [[F + 3, 9, 26, Y.rib, 24], [F + 24, 13, 20, Y.greeble, 44], [F + 66, 30, 13, Y.windows, 90], [F + 170, 80, 10, Y.windows, 110]])
+    for (const [x, half, hs, layer, uv] of [[F + 3, 9, 26, Y.rib, 24], [F + (out ? 24 : 20), 13, 20, Y.greeble, 44], [F + (out ? 66 : 45), 32, 13, Y.windows, 90], [F + (out ? 170 : 108), 80, 10, Y.windows, 110]])
       for (let j = -1; j <= 1; j++) b.box(m * (x + half), j * 76, at, half, 38, hs, layer, uv, { t: [0.65, 0.85], glow: 2, bevel: 0.8 });
     yield;
     // the doors' teeth
     for (let i = 0; i < 13; i++) {
-      const x = -174 + i * 29, tall = r.range(8, 11);
-      b.box(x, m * (23 + tall), at - 6, 9.5, tall, 7, i % 3 ? Y.hazard : Y.greeble, 26, { t: [0.75, 0.95], bevel: 1.6 });
-      if (i % 2 === 0) b.light(x, m * 23.2, at - 13.2, 6.5, 0.35, 0.3, col, 7);
+      const x = -174 + i * 29, tall = i % 2 ? r.range(5, 7) : r.range(8.5, 11), tip = i % 2 ? 28 : 23.4;
+      b.box(x, m * (tip + tall), at - 6, i % 2 ? 11 : 9.5, tall, 7, i % 3 ? Y.hazard : Y.greeble, 26, { t: [0.75, 0.95], bevel: 1.6 });
+      if (i % 2 === 0) b.light(x, m * 23.8, at - 13.2, 6.5, 0.3, 0.3, col, 7);
     }
-    b.light(0, m * 26.4, at - 26.4, F + 2, 0.35, 0.4, col, 7); b.light(0, m * 26.4, at + 26.4, F + 2, 0.35, 0.4, col, 7); b.light(0, m * 66.5, at - 16.6, F + 20, 0.5, 0.5, lamp, 3);
-    b.light(m * (F + 2.6), 0, at - 26.4, 0.35, 26, 0.4, col, 7); b.light(m * (F + 2.6), 0, at + 26.4, 0.35, 26, 0.4, col, 7);
+    b.light(0, m * 33.6, at - 26.4, F + 2, 0.4, 0.4, col, 7); b.light(0, m * 33.6, at + 26.4, F + 2, 0.4, 0.4, col, 7); b.light(0, m * 69.5, at - 16.6, F + 20, 0.5, 0.5, lamp, 3);
+    for (const e of SIDES) b.light(m * (F + 2.6), 0, at + e * 26.4, 0.4, 33.2, 0.4, col, 7);
     for (const x of [-126, -42, 42, 126]) b.beacon(x, m * 58, at - 22, 60);
     for (let i = 0; i < 9; i++) {                   // buttresses
       const x = -200 + i * 50; b.box(x, m * 86, at - 22, 3.4, 34, 8, Y.rib, 26, { t: 0.8, bevel: 0.8 }); if (i % 2) b.light(x, m * 86, at - 30.3, 0.4, 24, 0.3, lamp, 5);

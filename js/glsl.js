@@ -31,14 +31,17 @@ export const U = {
 
 const lin = (hex, gain = 1) => { const c = new THREE.Color(hex); return new THREE.Vector3(c.r * gain, c.g * gain, c.b * gain); };
 const PAL = SECTORS.map((d) => ({
-  uFogA: lin(d.fogA, d.fogAGain), uFogB: lin(d.fogB, d.fogBGain), uFogC: lin(d.fogC, d.fogCGain), uFogD: d.fogD, uCore: d.core, uSpace: d.space,
+  uFogA: lin(d.fogA, d.fogAGain), uFogB: lin(d.fogB, d.fogBGain), uFogC: lin(d.fogC, d.fogCGain), uFogD: d.fogD * 0.86,      // the halls are wide: a little thinner than the palettes say
+  uCore: d.core, uSpace: d.space,
   uKeyDir: new THREE.Vector3(...d.keyDir).normalize(), uKey: lin(d.key, d.keyGain),
   uAmbT: lin(d.ambT), uAmbB: lin(d.ambB), uLamp: lin(d.lamp, d.lampGain), uAccent: lin(d.accent), uHull: lin(d.hull),
   uPlanet: new THREE.Vector4(-0.62, -0.34, -1, 0.4),
 }));
 // The Way Out: the Breach at sunrise. The sun stands over the edge of the world, straight ahead, and shines in.
 export const WAY_OUT = PAL.length;
-PAL.push({ ...PAL[WAY_OUT - 1], uKeyDir: new THREE.Vector3(0.07, 0.10, -1).normalize(), uPlanet: new THREE.Vector4(-0.25, -0.62, -1, 0.56) });
+PAL.push({ ...PAL[WAY_OUT - 1], uKey: lin('#ffd49a', 7), uKeyDir: new THREE.Vector3(0.06, 0.052, -1).normalize(), uPlanet: new THREE.Vector4(-0.30, -0.70, -1, 0.57) });
+PAL[3].uFogB.multiplyScalar(0.86);     // the Archive: a wide white hall adds up to more glare than a narrow one
+
 
 // Blend the palette of sector a into sector b (indices 0..5, or WAY_OUT), t in 0..1.
 export function setPalette(a, b, t) {

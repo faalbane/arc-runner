@@ -157,9 +157,16 @@ const FRAG = /* glsl */`
   void main(){
     vec3 v = cameraPosition - vP; float dist = length(v); vec3 V = v/dist;
     float fog = max(arcFogAmt(vP), smoothstep(.80, .97, dist/vFar));           // nothing pops into view at the end of what is built
-    if (vD.x < -.5) {                       // a light source: -1 steady, -2 an alarm lamp, -3 burning
+    if (vD.x < -.5) {                       // a light source: -1 steady, -2 an alarm lamp, -3 burning, -4 molten metal
       vec3 g = vC.rgb*vC.a;
-      if (vD.x < -2.5) g *= .55 + .45*sin(uTime*(17. + vD.z*9.) + vD.z*40.)*sin(uTime*7.3 + vD.z*90.);
+      if (vD.x < -3.5) {                    // a crust that drifts and cracks over the glow. Rivers creep, falls pour
+        vec2 p = (abs(vN.y) > .5 ? vec2(vW.x, uBase - vW.z + uTime*5.) : vec2(vW.z, vW.y + uTime*26.))/vec2(1., abs(vN.y) > .5 ? 1.7 : 3.)*.16;
+        p += 1.6*vec2(vnoise(p*.6 + uTime*.11), vnoise(p*.6 + 9. - uTime*.09));
+        float n = vnoise(p)*.55 + vnoise(p*2.3 + 5.)*.28 + vnoise(p*5.1 + 11.)*.17, h = smoothstep(.36, .72, n) + .8*smoothstep(.10, .0, abs(n - .43));
+        h = mix(h, .62, smoothstep(200., 900., dist));
+        g = mix(vec3(.10,.012,.004), vC.rgb, smoothstep(0., .5, h))*(.25 + 1.2*h*h)*vC.a + vec3(.9,.5,.16)*smoothstep(.6, 1.5, h)*vC.a*.55;
+      }
+      else if (vD.x < -2.5) g *= .55 + .45*sin(uTime*(17. + vD.z*9.) + vD.z*40.)*sin(uTime*7.3 + vD.z*90.);
       else if (vD.x < -1.5) g *= .07 + 1.1*uAlarm;
       outColor = vec4(mix(g, arcHaze(-V), min(fog*.72 + smoothstep(.8, 1., dist/vFar), 1.)), 1.);
       return;
@@ -188,7 +195,7 @@ const BLOCK = 64;                        // instances per dirty block
 export class Pool {
   constructor(shape, max, high = true) {
     const src = shape === 'box' ? chamferBox() : shape === 'plain' ? plainBox() : shape === 'cyl' ? cylinder(high ? 20 : 14) : shape === 'rod' ? cylinder(8, false)
-      : shape === 'rock' ? rock(high ? 4 : 2) : shape === 'truss' ? truss() : arch(high ? 64 : 32);
+      : shape === 'rock' ? rock(high ? 4 : 2) : shape === 'truss' ? truss() : arch(high ? 40 : 24);
     const g = (this.geometry = new THREE.InstancedBufferGeometry());
     const add = (name, arr, n) => g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(arr), n));
     add('position', src.sign, 3); add('aBev', src.bev, 3); add('normal', src.nor, 3); add('aEdge', src.edge, 1); g.setIndex(src.idx);
@@ -372,6 +379,7 @@ export function makeSky() {
           if (b > 0.) {                                                      // the glow also lies under the soft edge of the disc
             vec3 n = normalize(d - c*b);
             col += uSpace*vec3(.25,.55,1.)*exp(-max(0., rim - R)*34.)*.9*smoothstep(-.5,.7,dot(n, uKeyDir));
+            col += uSpace*vec3(1.,.40,.12)*exp(-abs(rim - R)*26.)*pow(max(dot(d, uKeyDir), 0.), 16.)*1.6;      // sunrise in the air over the edge
           }
           if (b > 0. && h > 0.) {
             vec3 n = normalize(d*(b - sqrt(h)) - c);
