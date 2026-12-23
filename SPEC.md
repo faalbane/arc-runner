@@ -9,6 +9,32 @@ Static site, no build step, ES modules, only dependency `vendor/three.module.min
 Pages and inside a sandboxed iframe (localStorage may throw, `window.open`, Web Share, device motion may be missing).
 Style: small modern plain JS, 2-space indent, short comments that explain why. No TypeScript, no frameworks.
 
+## New words from the player (these win over everything below, "The escape" included)
+> "The default speed has to be much faster."
+> "There shouldn't be only one slit. There should be multiple ways to get through these kinds of barriers."
+> "If you look at Cube Runner, even if you were all the way to the right, the world was still dynamically updating. You still
+> had to navigate around wherever you were in that vastness, so it's generative in that way too."
+
+1. **Speed.** SPEED 130 -> 260 m/s, SECTOR_LEN 4000 (branch live-speed, already on the live site), boost on top.
+2. **Three times as wide.** LANES = 7: fifteen lanes of 72 m, the hall is 1080 m from wall to wall. BOUNDS.x = 534, WALL_X = 544.
+   Holding the stick to one side from the middle takes about ten seconds to reach the hard boundary. The scenery is built in **bays**
+   of five lanes (BAY = 360 m, centred on x = m * BAY, m = -1, 0, 1): floor, ceiling, lamps and hanging structure repeat per bay with
+   different contents (seeded by bay), and only bays near the ship are built or drawn; the side walls stand only at the true edges, +-WALL_X.
+   Lines of giant columns or open arcades at the bay borders are solid, so they are prims in course.js.
+3. **No quiet place.** The field is exactly as dense, as varied and as fresh at the far left and far right as in the middle, right up to the
+   side walls, and there is always something new ahead wherever the ship is. Test: from any x across the hall, a ship that flies straight on
+   hits something within a few seconds (median about 5 s, never over 12 s outside of gateways); no strip along a wall or a lane border is safe.
+4. **Every barrier is a choice.** A wall never has just one opening. Each lane of a wall has 2 to 4, of different kinds and worth:
+   - a **window**: a level ship fits with room to spare. Easy, no reward, usually not where the ship is heading;
+   - **slots** at different angles (level, upright, diagonal), tighter, each threaded one pays fuel and shield charge;
+   - now and then a **needle**: very tight, pays the most (gate.worth, 1 for a slot, 2 for a needle, 0 for a window);
+   - or a way **around**: low walls to fly over, hanging walls to dive under, walls that end before the lane does.
+   A bulkhead across the hall has at least two openings per lane, so the next one is never more than about 20 m to the side. About one bulkhead
+   in three has turned slots only (at least two angles to choose from per lane): then the ship must turn. The same goes for iris, corkscrew
+   and knife: a second line beside or above the first. Openings are framed in light so that kind and angle can be read from far off
+   (windows calm, slots bright, needles brightest): gate.kind 'window' | 'slit' | 'gap'.
+   nextGate is the opening most in line with where the ship is flying, among those at the next distance.
+
 ## The escape (version 2: this section wins over anything older below)
 You have just dropped a bomb into the reactor at the heart of the Arc. The radio shouts "You have to get out now!", and
 you run for it: 100,000 metres from the reactor to open space, with the fire behind you. Everything should feel urgent,
