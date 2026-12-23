@@ -26,8 +26,8 @@ const BAY = 5 * LANE, HALF = BAY / 2, IN = [-144, -72, 0, 72, 144], EDGE = [-108
 export const SLOTS = [];
 for (let m = -MORE; m <= MORE; m++) SLOTS.push({ kind: 'bay', m, x: m * BAY, x0: m * BAY - HALF, x1: m * BAY + HALF });
 for (let m = -MORE; m < MORE; m++) SLOTS.push({ kind: 'pier', m, x: (m + 0.5) * BAY, x0: (m + 0.5) * BAY - 24, x1: (m + 0.5) * BAY + 24 });
-for (const m of SIDES) SLOTS.push({ kind: 'wall', m, x: m * (MORE * BAY + HALF), x0: m > 0 ? F - 8 : -F - 140, x1: m > 0 ? F + 140 : 8 - F });
-SLOTS.push({ kind: 'hall', m: 0, x: 0, x0: -F, x1: F });
+for (const m of SIDES) SLOTS.push({ kind: 'wall', m, x: m * (MORE * BAY + HALF), x0: m > 0 ? F - 8 : -F - 320, x1: m > 0 ? F + 320 : 8 - F });
+SLOTS.push({ kind: 'hall', m: 0, x: 0, x0: -F - 700, x1: F + 100 });
 SLOTS.forEach((q, i) => { q.i = i; });
 // Where the floor and the ceiling of each sector are, for the explosions.
 export const FLOORS = [[-62, 62], [-54, 84], [-58, 52], [-50, 96], [-56, 96], [-52, 100]];
@@ -142,7 +142,7 @@ function* wall(b, { y0, y1, deck = [20, 34], bays = [24, 32, 42.7, 64], depth = 
 function damage(b, spots) {
   const { r, s0, x } = b;
   { const [u, y] = r.pick(spots); b.beacon(x + u, y, s0 + r.range(20, 236), r.range(50, 80)); }
-  for (let i = 0; i < 3; i++) if (r.chance(0.08 + b.far * 0.6)) { const [u, y] = r.pick(spots); b.fire(x + u + r.range(-10, 10), y, s0 + r.range(10, 246), r.range(3, 8)); }
+  for (let i = 0; i < 3; i++) if (r.chance(0.08 + b.far * 0.4)) { const [u, y] = r.pick(spots); b.fire(x + u + r.range(-10, 10), y, s0 + r.range(10, 246), r.range(3, 8)); }
 }
 
 const PAINT = [[1.15, 0.46, 0.26], [0.42, 0.62, 0.82], [1, 1, 1], [0.95, 0.74, 0.34], [0.42, 0.45, 0.5], [0.36, 0.55, 0.5]];
@@ -371,7 +371,7 @@ const SCENES = {
       for (let i = 0; i < 4; i++) {
         const s = s0 + 32 + i * 64, h = r.range(150, 260), w = r.range(5, 7), l = r.range(12, 18);
         twice(b, x, 24 + h, s, w, h, l, 80, { glow: 1.3 }); twice(b, x, -38, s, w + 1.5, 14, l + 2, 40, { glow: 1.2 });
-        for (const m of SIDES) b.light(x, m * 23.8, s, w - 1, 0.12, l - 1, RED, 3);
+        for (const m of SIDES) for (const e of SIDES) b.light(x + e * (w - 0.6), m * 23.9, s, 0.16, 0.12, l - 0.6, RED, 4);
       }
       yield;
     },
@@ -488,7 +488,7 @@ const SCENES = {
     *pier(b) {
       const { x, s0, L } = b; rails(b, [x], { gain: 8, layer: -1 });
       for (let i = 0; i < 4; i++) for (const m of SIDES) {
-        const s = s0 + i * 64; b.box(x, m * 33, s + 32, 7, 6, 30, Y.greeble, 26, { t: 0.8, glow: 3, bevel: 1.4 });
+        const s = s0 + i * 64; b.box(x, m * 33, s + 32, 7, 6, 30, Y.greeble, 26, { t: 0.8, glow: 3, bevel: 1.4 }); if (!s) continue;
         for (let j = 0; j < 5; j++) b.put('cyl', x, m * (26 + j * 7), s, 11 - j * 0.8, j % 2 ? 1.1 : 2, 11 - j * 0.8, j % 2 ? -1 : Y.mono, 16, j % 2 ? { tint: j === 1 ? PINK : L, glow: j === 1 ? 4 : 2.4 } : { t: 0.8, glow: 0.4 });
         for (const e of SIDES) b.light(x + e * 6.4, m * 26.7, s + 32, 0.25, 0.2, 21, PINK, 4);
       }
@@ -586,36 +586,43 @@ function* torn(b) {
 }
 
 // Between sectors: a bulkhead across the whole hall. Its blast doors stopped half way: teeth above and below, and
-// between them an opening from wall to wall that rises to an arch over every bay.
-const rise = (x) => { const u = (x / BAY - Math.round(x / BAY)) * 2; return 20 * (1 - u * u); };
+// between them an opening from wall to wall that rises to a low arch over every bay.
+const SPAN = 820, WIDE = Math.asin(HALF / SPAN), RISE = 20, rise = (u) => Math.sqrt(SPAN * SPAN - u * u) - SPAN + RISE;
 function* gateway(b, n) {
   const { r, x: X, slot, lanes } = b, s = n * SECTOR_LEN, k = sectorInfo(Math.min(n, LAST)).index, col = ACCENTS[k], lamp = LAMPS[k], out = n > LAST;
   b.L = lamp; b.k = k;
-  const at = Math.min(s, END - 27);                 // the last one stands on this side of the way out
-  // frames one behind the other, each a step further out. The last one has gaps: the light of the sun comes through
-  const frames = [[34, 8, 0, 26, Y.rib, 24], [50, 10, 4, 20, Y.greeble, 44], [70, 12, 0, 16, Y.hazard, 40], [out ? 98 : 93, out ? 20 : 22, 6, 11, Y.windows, 90], [out ? 170 : 134, 60, 8, 9, Y.windows, 110]];
+  const at = Math.min(s, END - 27) + Math.abs(b.m) * 0.2 * (slot.kind === 'bay');      // the last one stands on this side of the way out. Neighbours overlap a little
+  // One arch from pier to pier, y above the middle at its feet; and a line of light along such an arch
+  const from = (m) => m * PI / 2 - WIDE, arch = (m, y, s, half, hs, layer, uv, o) => b.arch(X, m * (y + RISE - SPAN), s, SPAN + half, half, hs, from(m), 2 * WIDE, layer, uv, o);
+  const line = (m, y, s, w, col, gain) => b.arc(X, m * (y + RISE - SPAN), s, SPAN, w, w, from(m), 2 * WIDE, col, gain);
   if (slot.kind === 'bay') for (const m of SIDES) {
-    for (const [h, half, ds, hs, layer, uv] of frames) for (const c of lanes) b.box(c, m * (h + half + rise(c)), at + ds, 36.2, half, hs, layer, uv, { t: [0.65, 0.85], glow: 2, bevel: 0.8 });
+    // frames one behind the other, each a step further out. The way out is all dark mass against the light, with a gap that shows the sun
+    const o = { t: out ? [0.5, 0.6] : [0.65, 0.85], glow: out ? 0.15 : 2 };
+    for (const [h, half, ds, hs, layer, uv] of out ? [[34, 8, 0, 26, Y.rib, 24], [50, 10, 4, 20, Y.greeble, 44], [70, 12, 0, 16, Y.panel, 40], [98, 20, 6, 11, Y.greeble, 70], [170, 60, 8, 9, Y.panel, 90]]
+      : [[34, 8, 0, 26, Y.rib, 24], [50, 10, 4, 20, Y.greeble, 44], [70, 12, 0, 16, Y.hazard, 40], [93, 22, 6, 11, Y.windows, 90], [134, 60, 8, 9, Y.windows, 110]]) arch(m, h, at + ds, half, hs, layer, uv, o);
     yield;
     for (let i = 0; i < 12; i++) {                  // the doors' teeth
-      const x = X - 165 + i * 30, up = rise(x), tall = i % 2 ? r.range(5, 7) : r.range(8.5, 11), tip = (i % 2 ? 28 : 23.4) + up;
+      const u = -165 + i * 30, x = X + u, up = rise(u), tall = i % 2 ? r.range(5, 7) : r.range(8.5, 11), tip = (i % 2 ? 28 : 23.4) + up;
       b.box(x, m * (tip + tall), at - 6, i % 2 ? 11.4 : 9.8, tall, 7, i % 3 ? Y.hazard : Y.greeble, 26, { t: [0.75, 0.95], bevel: 1.6 });
       if (i % 2 === 0) b.light(x, m * (23.8 + up), at - 13.2, 6.5, 0.3, 0.3, col, 7);
     }
-    for (const c of lanes) { const y = m * (33.6 + rise(c)); for (const e of SIDES) b.light(c, y, at + e * 26.4, 36, 0.4, 0.4, col, 7); b.light(c, m * (69.5 + rise(c)), at - 16.6, 36, 0.5, 0.5, lamp, 3); }
+    for (const e of SIDES) line(m, 33.6, at + e * 26.4, 0.4, col, 7);
+    line(m, 69.5, at - 16.6, 0.5, lamp, 3); if (out) { line(m, 97.4, at - 5.4, 0.7, lamp, 5); line(m, 169, at - 1.6, 0.9, lamp, 3); }
     for (const u of [-126, 0, 126]) b.beacon(X + u, m * 62, at - 22, 60);
     for (let i = 0; i < 7; i++) {                   // buttresses
-      const x = X - 150 + i * 50; b.box(x, m * (86 + rise(x)), at - 22, 3.4, 34, 8, Y.rib, 26, { t: 0.8, bevel: 0.8 }); if (i % 2) b.light(x, m * (86 + rise(x)), at - 30.3, 0.4, 24, 0.3, lamp, 5);
-      b.box(x + r.range(-14, 14), m * r.range(120, 200), at - 14, r.range(8, 26), r.range(6, 20), r.range(4, 14), r.pick([Y.greeble, Y.windows]), 60, { bevel: 0.6 });
+      const u = -150 + i * 50, x = X + u, y = m * (86 + rise(u)); b.box(x, y, at - 22, 3.4, 34, 8, Y.rib, 26, { t: out ? 0.6 : 0.8, bevel: 0.8 }); if (i % 2) b.light(x, y, at - 30.3, 0.4, 24, 0.3, lamp, 5);
+      b.box(x + r.range(-14, 14), m * r.range(120, 200), at - 14, r.range(8, 26), r.range(6, 20), r.range(4, 14), out ? Y.greeble : r.pick([Y.greeble, Y.windows]), 60, { ...o, bevel: 0.6 });
     }
+    // The sun shines in between the teeth: beams all along one direction, so they fan out from it.
+    if (out) for (let i = 0; i < 7; i++) { const l = r.range(420, 900), y = m > 0 ? r.range(6, 40) : r.range(-26, 6), w = r.range(4, 13); b.shaft(X - 165 + (i + r.next()) * 47, y, at - 16, -0.06 * l, -0.052 * l, -l, w, w * 1.5, [1, 0.70, 0.40], r.range(0.025, 0.06)); }
     yield;
   } else if (slot.kind === 'pier') for (const m of SIDES) {
-    b.box(X, m * 47, at - 4, 13, 23, 34, Y.greeble, 40, { t: [0.7, 0.9], bevel: 2.4 }); b.box(X, m * 100, at - 4, 9, 34, 30, Y.windows, 60, { glow: 3, bevel: 2 });
+    b.box(X, m * 47, at - 4, 13, 23, 34, Y.greeble, 40, { t: [0.7, 0.9], bevel: 2.4 }); b.box(X, m * 100, at - 4, 9, 34, 30, out ? Y.greeble : Y.windows, 60, { t: out ? 0.6 : 0.9, glow: out ? 0.3 : 3, bevel: 2 });
     b.light(X, m * 23.8, at - 4, 11, 0.3, 32, col, 6); for (const e of SIDES) b.light(X + e * 13.3, m * 47, at - 36, 0.4, 21, 0.4, col, 8);
   } else if (slot.kind === 'wall') {
     const { m } = b;
-    for (const [x, half, hs, layer, uv] of [[F + 3, 9, 26, Y.rib, 24], [F + (out ? 24 : 20), 13, 20, Y.greeble, 44], [F + (out ? 66 : 45), 32, 13, Y.windows, 90], [F + (out ? 170 : 108), 80, 10, Y.windows, 110]])
-      for (let j = -1; j <= 1; j++) b.box(m * (x + half), j * 76, at, half, 38, hs, layer, uv, { t: [0.65, 0.85], glow: 2, bevel: 0.8 });
+    for (const [x, half, hs, layer, uv] of [[F + 3, 9, 26, Y.rib, 24], [F + (out ? 24 : 20), 13, 20, Y.greeble, 44], [F + (out ? 66 : 45), 32, 13, out ? Y.panel : Y.windows, 90], [F + (out ? 170 : 108), 80, 10, out ? Y.panel : Y.windows, 110]])
+      for (let j = -1; j <= 1; j++) b.box(m * (x + half), j * 76, at, half, 38, hs, layer, uv, { t: [0.65, 0.85], glow: out ? 0.15 : 2, bevel: 0.8 });
     for (const e of SIDES) b.light(m * (F + 2.6), 0, at + e * 26.4, 0.4, 33.2, 0.4, col, 7);
   }
 }

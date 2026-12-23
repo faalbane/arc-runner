@@ -6,6 +6,7 @@ import { WALL_X } from './config.js';
 
 const STRIDE = 20;                       // floats a part takes: five texels, or five attributes
 const TEXELS = STRIDE / 4, PER_ROW = 128;
+export const RELIEF = 470;               // metres at which the relief of the walls begins to show
 
 // Box with chamfered edges. Vertices are stored as corner signs plus an inset, so bevels keep their width
 // whatever the box size.
@@ -100,7 +101,7 @@ function truss(bays = 6) {
 
 const VERT = /* glsl */`
   in vec3 position, aBev, normal; in float aEdge; in highp uint iN;     // iN: which part of the table this is
-  uniform highp sampler2D uParts;
+  uniform highp sampler2D uParts; uniform float uSharp;
   #define PART(i) texelFetch(uParts, ivec2(int(iN % ${PER_ROW}u)*${TEXELS} + i, int(iN/${PER_ROW}u)), 0)
   out vec3 vW, vP, vN, vT, vB; out vec2 vUv; out float vEdge;
   flat out vec4 vC; flat out vec3 vD; flat out float vFar;       // vD: layer, edge glow, seed
@@ -110,13 +111,17 @@ const VERT = /* glsl */`
   vec3 rot(vec4 q, vec3 v){ return v + 2.*cross(q.xyz, cross(q.xyz, v) + q.w*v); }
   void main(){
     vec4 iA = PART(0), iB = PART(1), iQ = PART(2), iC = PART(3), iD = PART(4); iA.z += uBase;
-    vec3 h = iB.xyz, p, n = normal, t, b; vec2 uv;
+    vec3 h = iB.xyz, p, n = normal, t, b; vec2 uv; float edge = 1.;
+    // Relief on the walls comes out of them as they come near, sooner straight ahead than to the side.
+    if (iD.z >= 2.) h *= smoothstep(${RELIEF}., ${RELIEF - 110}., length((cameraPosition - iA.xyz).xz*vec2(1.7, 1.)));
     if (iA.w < -.5) {                         // small lights shrink away before they reach the camera
       float q = smoothstep(2., 8., cameraPosition.z - iA.z);
       #ifdef SHAPE_ARCH
         h.yz *= q;
       #else
         if (max(h.x, h.y) < .6) h *= q;
+        // The frame of a way through is never thinner than a line on the screen: from afar a slot is a bright bar at its angle.
+        if (iA.w < -4.5) h.xy = max(h.xy, vec2(.0009*length(cameraPosition - iA.xyz)));
       #endif
     }
     #if defined(SHAPE_ARCH)
@@ -138,7 +143,8 @@ const VERT = /* glsl */`
         #ifdef SHAPE_TRUSS
           p += aBev*iD.x;
         #else
-          p += aBev*min(iD.x, min(h.x, min(h.y, h.z))*.45);
+          float cut = min(iD.x, min(h.x, min(h.y, h.z))*.45); p += aBev*cut;
+          edge = smoothstep(uSharp*cut, uSharp*cut*.6, length(cameraPosition - iA.xyz));      // the light on an edge is gone before the edge is
         #endif
       #endif
       vec3 an = abs(n);
@@ -152,7 +158,7 @@ const VERT = /* glsl */`
       if (iA.w < -4.5) vUv = h.x > h.y ? position.xy : position.yx;      // the frame of an opening: along it, across it
     #endif
     vN = rot(iQ, n); vT = rot(iQ, t); vB = rot(iQ, b);
-    vW = rot(iQ, p) + iA.xyz; vEdge = aEdge*iD.y;
+    vW = rot(iQ, p) + iA.xyz; vEdge = aEdge*iD.y*edge;
     vC = iC; vD = vec3(iA.w, iD.y, fract(iD.z)); vFar = iD.z >= 1. ? min(uFar, 1500.) : uFar;      // seeds from 1 up: the course, built less far ahead than the hall may be
     vP = arcBend(vW);
     gl_Position = projectionMatrix*viewMatrix*vec4(vP, 1.);
@@ -185,7 +191,7 @@ const FRAG = /* glsl */`
         if (vD.x < -6.5) g *= pow(1. - v, 1.6)*(.88 + .12*sin(uTime*1.6 + vD.z*40.));      // a window: a soft tube, breathing
         else if (vD.x < -5.5) {               // a needle: something runs along it that will not keep still
           float a = vW.x + vW.y, n = vnoise(vec2(a*.55 - uTime*7., uTime*3. + vD.z*9.))*.6 + vnoise(vec2(a*1.7 + uTime*11., 3.))*.4;
-          g = mix(g, vec3(1.,.86,.62)*vC.a, smoothstep(.45, .8, n)*.8)*(.45 + 2.2*n*n);
+          g *= .5 + 2.4*n*n;
         }
         g *= 1. - .6*smoothstep(50., 230., abs(vW.x - uShip.x));      // what is out of the way anyhow keeps quiet
       }
@@ -203,7 +209,7 @@ const FRAG = /* glsl */`
         g = vec3(1.,.34,.05)*smoothstep(.0, .5, e) + vec3(.35,.42,.10)*smoothstep(.35, 1.1, e); g *= vC.a;
       }
       else if (vD.x < -1.5) g *= .07 + 1.1*uAlarm;
-      outColor = vec4(mix(g, arcHaze(-V), min(fog*.72 + smoothstep(.8, 1., dist/vFar), 1.)), 1.);
+      outColor = vec4(mix(g, arcHaze(-V), min(fog*(vD.x < -4.5 ? .5 : .72) + smoothstep(.8, 1., dist/vFar), 1.)), 1.);
       return;
     }
     float L = vD.x;
@@ -281,8 +287,9 @@ const LISTS = {                          // most triangles first; the second set
   truss: [truss, () => truss(4)],
 };
 // A shape's lists from near to far. fine and fair: metres at which each gives way to the next, for a screen where one metre at `k` metres is one pixel.
+const SHARP = 1.3;                       // an edge is cut as long as it is this many pixels wide, the other way round
 const FORMS = {
-  box: { lists: ['box', 'plain', 'plain'], fine: (o, k) => k * Math.min(o.bevel ?? 0.12, 0.45 * Math.min(o.hx, o.hy, o.hz)) },
+  box: { lists: ['box', 'plain', 'plain'], fine: (o, k) => k * SHARP * Math.min(o.bevel ?? 0.12, 0.45 * Math.min(o.hx, o.hy, o.hz)) },
   plain: { lists: ['plain', 'plain', 'plain'] },
   cyl: { lists: ['cyl0', 'cyl1', 'cyl2'], fine: (o, k) => k * Math.max(o.hx, o.hz) / 14, fair: (o, k) => k * Math.max(o.hx, o.hz) / 4 },
   rod: { lists: ['rod0', 'rod1', 'rod1'], fine: (o, k) => k * o.hx / 1.6 },
@@ -304,7 +311,7 @@ export class Parts {
     const defines = { cyl: { SHAPE_CYL: 1 }, rod: { SHAPE_CYL: 1 }, rock: { SHAPE_ROCK: 1 }, arch: { SHAPE_ARCH: 1 }, truss: { SHAPE_TRUSS: 1 } }, mats = {};
     this.lists = NAMES.map((name) => {
       const kind = name.replace(/\d/, ''), g = shapeOf(LISTS[name][high ? 0 : 1]()), at = new THREE.InstancedBufferAttribute(new Uint32Array(kind === 'plain' ? max : max >> 1), 1); at.setUsage(THREE.StreamDrawUsage); g.setAttribute('iN', at);
-      mats[kind] ??= arcMaterial({ vertex: VERT, fragment: FRAG, uniforms: { uParts: { value: t } }, defines: defines[kind] || { SHAPE_BOX: 1 }, side: /arch|rod|truss/.test(kind) ? THREE.DoubleSide : THREE.FrontSide });
+      mats[kind] ??= arcMaterial({ vertex: VERT, fragment: FRAG, uniforms: { uParts: { value: t }, uSharp: { value: this.k * SHARP } }, defines: defines[kind] || { SHAPE_BOX: 1 }, side: /arch|rod|truss/.test(kind) ? THREE.DoubleSide : THREE.FrontSide });
       const mesh = new THREE.Mesh(g, mats[kind]); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.name = name;
       return { mesh, ids: at.array, at, n: 0 };
     });
@@ -316,10 +323,11 @@ export class Parts {
     const list = moves ? this.spare : this.free, i = list.length ? list.pop() : this.top < this.last ? (moves ? --this.last : this.top++) : -1;
     if (i < 0) { this.dropped++; return -1; }
     const { k } = this, f = FORMS[form], { hx, hy, hz } = o, light = o.layer < 0, r = form === 'arch' ? hx + hy : Math.hypot(hx, hy, hz);
-    const thin = form === 'arch' ? Math.max(hy, hz) : form === 'truss' ? o.bevel * 2 : hx + hy + hz - Math.max(hx, hy, hz) - Math.min(hx, hy, hz);      // of its three sizes the middle one
+    // It is drawn until it is a faint dot, or a hair however long. thin: of its three sizes the middle one
+    const long = form === 'arch' ? hx * o.len / 2 : Math.max(hx, hy, hz), thin = form === 'arch' ? Math.max(hy, hz) : form === 'truss' ? o.bevel * 2 : hx + hy + hz - long - Math.min(hx, hy, hz);
     write(this.data, i * STRIDE, o); this.touch(i);
     this.form[i] = CODE[form]; this.size[i] = r;
-    this.fine[i] = f.fine ? (f.fine(o, k) + r) ** 2 : 0; this.fair[i] = f.fair ? (f.fair(o, k) + r) ** 2 : 0; this.gone[i] = (thin * k / (light ? 0.03 : 0.3) + r) ** 2;
+    this.fine[i] = f.fine ? (f.fine(o, k) + r) ** 2 : 0; this.fair[i] = f.fair ? (f.fair(o, k) + r) ** 2 : 0; this.gone[i] = (k * (light ? thin / 0.03 : Math.min(thin / 0.12, Math.sqrt(thin * long) / 0.5)) + r) ** 2;
     this.count++;
     return i;
   }

@@ -2,7 +2,7 @@
 // inside of the Arc itself. Scenery always stays outside the volume the ship can reach.
 import * as THREE from '../vendor/three.module.min.js';
 import { U, WAY_OUT, setPalette, arcMaterial } from './glsl.js';
-import { Parts, Shafts, Bursts, makeSky } from './hull.js';
+import { Parts, Shafts, Bursts, makeSky, RELIEF } from './hull.js';
 import { LAYER } from './textures.js';
 import { Rng } from './rng.js';
 import { posePrim } from './collide.js';
@@ -11,7 +11,6 @@ import { CHUNK, SLOTS, ACCENTS, LAMPS, FLOORS, qAxis, qMul, ALONG_S, ALONG_X, bu
 import { SECTOR_LEN, REBASE, VIEW_AHEAD, VIEW_BEHIND, LANE, WALL_X, ESCAPE } from './config.js';
 
 const ARC = [0.62, 0.92, 1.0];                    // the colour of the arc: aligned gates, cells, ribbons
-const RELIEF_AT = 520;                            // metres at which big plates get their detail
 const LEAD = 260;                                 // everything is planned this far beyond what can be seen
 const PER_FRAME = 170, IN_HASTE = 1400;           // parts put up per frame: in flight, and while a new run opens up
 const HASTE_MS = 3;                               // and never longer than this at a time
@@ -63,6 +62,16 @@ export class World {
     const r = new Rng(this.seed ^ Math.imul(p.id + 1, 2654435761)), k = sectorInfo(p.sector).index;
     let n = 0;
     for (const q of p.prims) { this.addPrim(e, q, r, k, n); if (++n % 16 === 0) yield; }
+    // A wall across the lane: beams and pilasters out of the ship's reach, at the same heights in every lane, so that a bulkhead is one thing.
+    const walls = new Set(p.gates.filter((g) => g.kind !== 'gap').map((g) => g.s)), x = p.lane * LANE, L = LOOK[p.prims.find((q) => q.gate)?.look] || LOOK.panel;
+    for (const s of walls) {
+      const front = Math.min(...p.prims.filter((q) => q.gate && Math.abs(q.s - s) < q.hs + 1).map((q) => q.s - q.hs)), o = { uv: 24, tint: L.tint.map((c) => c * 0.8), glow: 0.4, bevel: 0.4 };
+      for (const m of [-1, 1]) {
+        for (const [y, h, d, layer] of [[26, 2, 1.5, LAYER.rib], [31, 1.2, 0.9, LAYER.hazard], [61, 2.6, 1.9, LAYER.rib]]) this.put(e, 'box', { x, y: m * y, z: this.z(front - d + 0.2), hx: LANE / 2, hy: h, hz: d, layer, seed: 1 + r.next(), ...o });
+        for (const u of [-1, 0, 1]) this.put(e, 'box', { x: x + u * (LANE / 2 - 1.7), y: m * 57, z: this.z(front - 0.7), hx: u ? 1.6 : 2.6, hy: 33, hz: 1, layer: u ? LAYER.greeble : LAYER.pipes, seed: 1 + r.next(), ...o });
+      }
+      yield;
+    }
     for (const g of p.gates) this.addGate(e, g, p, k);
     for (const c of p.cells) {
       const z = this.z(c.s), a = this.put(e, 'plain', { x: c.x, y: c.y, z, hx: 0.34, hy: 0.34, hz: 0.34, q: CELL, layer: -1, tint: ARC, glow: 5, seed: 1 });
@@ -80,7 +89,7 @@ export class World {
       return;
     }
     const L = LOOK[q.look] || LOOK.panel, tint = L.tint.map((c) => c * t);
-    const o = { x: q.x, y: q.y, z, hx: q.hx, hy: q.hy, hz: q.gate ? q.hs - 0.05 * (n % 6) : q.hs, rot: q.rot, layer: L.layer, uv: L.uv, tint, glow: 1.6, edge: L.edge, seed, bevel: Math.min(0.5, 0.06 + 0.035 * Math.min(q.hx, q.hy, q.hs)) };
+    const o = { x: q.x, y: q.y, z, hx: q.hx, hy: q.hy, hz: q.gate ? q.hs - 0.05 * (n % 6) : q.hs, rot: q.rot, layer: L.layer, uv: L.uv, tint, glow: q.gate ? 0.5 : 1.6, edge: q.gate ? L.edge * 0.15 : L.edge, seed, bevel: Math.min(0.5, 0.06 + 0.035 * Math.min(q.hx, q.hy, q.hs)) };
     let pool = 'box';                              // (plates of one wall overlap: a few centimetres of depth keep their faces apart)
     if (q.shape === 'rock' || q.look === 'rock') {
       pool = 'rock'; o.hx = o.hy = q.hx * 1.04; o.hz = Math.max(q.hs * 1.02, q.hx * 0.8);
@@ -99,12 +108,12 @@ export class World {
   relief(own, { q, parts, L, tint, k, seed }) {
     const r = new Rng(seed * 4294967296), rot = q.rot || 0, c = Math.cos(rot), s = Math.sin(rot), lane = Math.round(q.x / LANE) * LANE, front = q.s - q.hs;
     const add = (u, v, hx, hy, hs, o) => {
-      const id = this.put(own, 'box', { x: q.x + u * c - v * s, y: q.y + u * s + v * c, z: this.z(front - hs * 0.8), hx, hy, hz: hs, rot, uv: 20, tint, glow: 1.4, seed: 1 + r.next(), bevel: 0.14, ...o }, q.motion);
+      const id = this.put(own, 'box', { x: q.x + u * c - v * s, y: q.y + u * s + v * c, z: this.z(front - hs * 0.8), hx, hy, hz: hs, rot, uv: 20, tint, glow: q.gate ? 0.5 : 1.4, seed: 2 + r.next(), bevel: 0.14, ...o }, q.motion);
       if (id >= 0 && q.motion) parts.push(id, u, v, -(q.hs + hs * 0.8));
     };
     // Above and below the height people fly at there is room for depth: girders across, and heavy blocks.
     const tall = rot === 0 && q.hy > 34;
-    if (tall) for (const y of [26, 58]) for (const m of [-1, 1]) {
+    if (tall && !q.gate) for (const y of [26, 58]) for (const m of [-1, 1]) {
       const v = m * (y + r.range(0, 8)) - q.y; if (Math.abs(v) > q.hy - 4) continue;
       add(0, v, q.hx - 0.4, r.range(0.9, 2), r.range(1, 2.2), { layer: r.pick([LAYER.rib, LAYER.hazard]) });
       if (r.chance(0.5)) add(0, v - m * 2.6, q.hx * r.range(0.3, 0.8), 0.16, 0.3, { layer: -1, tint: LAMPS[k], glow: 3.5 });
@@ -114,11 +123,11 @@ export class World {
     const n = Math.min(this.high ? 24 : 9, Math.ceil(U0 * V0 / (this.high ? 50 : 130)));
     for (let i = 0; i < n; i++) {
       const big = tall && i % 3 === 0, hx = r.range(0.8, Math.min(big ? 8 : 5, q.hx * 0.45)), hy = r.range(0.8, Math.min(big ? 9 : 5, q.hy * 0.3)), mx = q.hx - hx - (big ? 1 : 2.4), my = q.hy - hy - 2.4;
-      const a = r.range(-1, 1), b = r.range(-1, 1), lit = !big && r.chance(0.14), layer = lit ? -1 : r.pick([LAYER.greeble, LAYER.panel, LAYER.rib, L.layer]); if (mx < 0 || my < 0) continue;
+      const a = r.range(-1, 1), b = r.range(-1, 1), lit = !q.gate && !big && r.chance(0.12), layer = lit ? -1 : r.pick([LAYER.greeble, LAYER.panel, LAYER.rib, L.layer]); if (mx < 0 || my < 0) continue;      // no lamps on a wall with ways through: there light means a way
       const u = Math.max(-mx, Math.min(mx, near + a * U0)); let v = Math.max(-my, Math.min(my, nearV + b * V0));
       if (big) { v = Math.sign(b) * r.range(23 + hy, 64) - q.y; if (Math.abs(v) > my) continue; }
       if (Math.abs(q.x + u * c - v * s - lane) > LANE / 2 - hx) continue;
-      add(u, v, hx, lit ? 0.12 : hy, big ? r.range(0.8, 3) : r.range(0.2, 0.8), { layer, tint: lit ? LAMPS[k] : tint, glow: lit ? 3 : 1.4 });
+      add(u, v, hx, lit ? 0.12 : hy, big ? r.range(0.8, 3) : r.range(0.2, 0.8), lit ? { layer, tint: LAMPS[k], glow: 3 } : { layer });
     }
   }
 
@@ -126,20 +135,26 @@ export class World {
   // is bright, and a line runs out from it along its axis, so its angle can be read from far away. A needle is the
   // brightest: a restless edge, and two lines.
   addGate(own, g, p, k) {
-    const c = Math.cos(g.rot), s = Math.sin(g.rot), bars = [], worth = g.worth ?? (g.kind === 'window' ? 0 : 1), style = GATES[worth];
+    const c = Math.cos(g.rot), s = Math.sin(g.rot), bars = [], worth = g.worth ?? (g.kind === 'window' ? 0 : 1), { w, gain, layer, tint = ACCENTS[k] } = GATES[worth];
     const wall = p.prims.filter((q) => q.gate && Math.abs(q.s - g.s) < q.hs + 1), rest = p.gates.filter((o) => o !== g && Math.abs(o.s - g.s) < 3);
     let front = g.s - 1; for (const q of wall) front = Math.min(front, q.s - q.hs);
-    const bar = (u, v, hu, hv, gain) => { const i = this.light(own, g.x + u * c - v * s, g.y + u * s + v * c, front - 0.12, hu, hv, 0.14, style.tint || ACCENTS[k], gain, g.rot, style.layer); if (i >= 0) bars.push({ i, gain }); };
-    const { w, gain } = style, L = g.kind === 'gap' ? Math.min(g.halfLen, 22) : g.halfLen;
-    for (const m of [-1, 1]) { bar(0, m * (g.halfGap + w), L + (g.kind === 'gap' ? 0 : 2 * w), w, gain); if (g.kind !== 'gap') bar(m * (g.halfLen + w), 0, w, g.halfGap, gain); }
-    // The lines keep to the wall and to their own lane, and stop short of the next way through.
-    const lane = Math.round(g.x / LANE) * LANE, inside = (q, x, y, dx, dy) => { const a = x - q.x, b = y - q.y, n = Math.cos(q.rot), e = Math.sin(q.rot); return Math.abs(a * n + b * e) < dx && Math.abs(b * n - a * e) < dy; };
-    if (worth && g.kind !== 'gap') for (const m of [-1, 1]) for (let i = 0; i < 7; i++) {
-      const u = m * (g.halfLen + 3.2 + i * 5.6), e = u + m * 2.1, x = g.x + e * c, y = g.y + e * s;
-      if (Math.abs(x - lane) > LANE / 2 - 0.5 || !wall.some((q) => inside(q, x, y, q.hx, q.hy)) || rest.some((o) => [0, 0.5, 1].some((f) => inside(o, g.x + (e - m * 4.2 * f) * c, g.y + (e - m * 4.2 * f) * s, o.halfLen + 1.2, o.halfGap + 1.2)))) break;
-      for (const v of worth > 1 ? [-0.55, 0.55] : [0]) bar(u, v, 2.1, 0.11, gain * 0.52 * (1 - i * 0.1));
+    const bar = (u, v, hu, hv, f = 1) => { const i = this.light(own, g.x + u * c - v * s, g.y + u * s + v * c, front - 0.12, hu, hv, 0.14, tint, gain * f, g.rot, layer); if (i >= 0) bars.push({ i, gain: gain * f }); };
+    const L = g.halfLen, H = g.halfGap;
+    if (g.kind === 'gap') for (const m of [-1, 1]) bar(0, m * (H + w), Math.min(L, 22), w * 0.8, 0.6);      // one of a row: just its two edges
+    else {
+      // Where the wall ends beside it, or over or under it, there is no edge to light.
+      const { bare } = g; if (bare !== 'both') { if (bare !== 'up') bar(0, H + w, L + 2 * w, w); if (bare !== 'down') bar(0, -H - w, L + 2 * w, w); }
+      for (const m of [-1, 1]) bar(m * (L + w), 0, w, H);
     }
-    this.gates.push({ g, bars, col: style.tint || ACCENTS[k], state: -1, hit: 0 });
+    // The lines keep to the wall and to their own lane, stop short of the next way through, and never cross another line.
+    const lane = Math.round(g.x / LANE) * LANE, inside = (q, x, y, dx, dy) => { const a = x - q.x, b = y - q.y, n = Math.cos(q.rot), e = Math.sin(q.rot); return Math.abs(a * n + b * e) < dx && Math.abs(b * n - a * e) < dy; };
+    const crossing = rest.flatMap((o) => { const n = Math.sin(o.rot - g.rot); return o.worth && Math.abs(n) > 0.1 ? [((o.x - g.x) * Math.sin(o.rot) - (o.y - g.y) * Math.cos(o.rot)) / n] : []; });
+    if (worth && g.kind !== 'gap') for (const m of [-1, 1]) for (let i = 0; i < 6; i++) {
+      const u = m * (L + 3.2 + i * 5.6), at = (e) => [g.x + (u + e) * c, g.y + (u + e) * s], [x, y] = at(m * 2.1);
+      if (Math.abs(x - lane) > LANE / 2 - 0.5 || crossing.some((e) => e * m > 0 && e * m < u * m + 3) || !wall.some((q) => inside(q, x, y, q.hx, q.hy)) || rest.some((o) => [-2.1, 0, 2.1].some((e) => inside(o, ...at(e), o.halfLen + 1.4, o.halfGap + 1.4)))) break;
+      for (const v of worth > 1 ? [-0.55, 0.55] : [0]) bar(u, v, 2.1, 0.11, 0.52 * (1 - i * 0.1));
+    }
+    this.gates.push({ g, bars, col: tint, state: -1, hit: 0 });
   }
 
   // ---- per frame --------------------------------------------------------------------------------------
@@ -153,7 +168,7 @@ export class World {
     for (const e of this.patterns.values()) {
       const near = e.s0 - S, gap = aside(e, X); if (e.s1 - S < gap / 6 - VIEW_BEHIND) continue;
       if (near < 700 || (this.frame + e.id) % 3 === 0) for (const m of e.movers) this.pose1(m, S);           // far off a third of the frames will do
-      if (near < RELIEF_AT && gap < 130 && e.bare.length) this.finish(e, S);
+      if (e.bare.length && gap * 1.7 < RELIEF + 60) this.finish(e, S, gap * 1.7);
     }
     this.lightGates(dt, sim); this.showMarks(S, X); this.alarm(dt, sim); this.paint(S);
     this.shafts.flush();
@@ -195,9 +210,10 @@ export class World {
     this.far = this.fresh ? sight : this.far + (sight - this.far) * (1 - Math.exp(-dt * (sight < this.far ? 14 : 5))); this.fresh = false;
     U.uFar.value = this.far;
   }
-  finish(e, S) {
+  // Relief: a little before it shows.
+  finish(e, S, gap) {
     for (let i = e.bare.length - 1; i >= 0 && this.work < PER_FRAME; i--) {
-      const d = e.bare[i].q.s - S; if (d > RELIEF_AT) continue;
+      const d = e.bare[i].q.s - S; if (Math.hypot(d, gap) > RELIEF + 40) continue;
       if (d > 0) this.relief(e, e.bare[i]);
       e.bare[i] = e.bare[e.bare.length - 1]; e.bare.pop();
     }
@@ -285,7 +301,7 @@ export class World {
 class Eye extends THREE.LOD { constructor(look) { super(); this.look = look; } update(camera) { this.look(camera); } }
 
 // How the light around a way through looks, by what it is worth: half width of its lines, brightness, shader.
-const GATES = [{ w: 0.26, gain: 2.1, layer: -7, tint: [0.62, 0.8, 1] }, { w: 0.1, gain: 5, layer: -5 }, { w: 0.13, gain: 8.5, layer: -6, tint: [1, 0.5, 0.2] }];
+const GATES = [{ w: 0.26, gain: 4.4, layer: -7, tint: [0.55, 0.78, 1] }, { w: 0.15, gain: 7.5, layer: -5 }, { w: 0.15, gain: 12, layer: -6, tint: [1, 0.82, 0.6] }];
 const CELL = qMul(qAxis(0, 0, 1, Math.PI / 4), qAxis(1, 0, 0, Math.PI / 4));       // a pickup stands on its corner
 const aside = (e, X) => Math.max(0, e.x0 - X, X - e.x1);                              // metres from the ship to the side of something
 // Floating text for the marks.
