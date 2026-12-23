@@ -624,8 +624,8 @@ export class AudioEngine {
       // Everything steps back while it lasts, and the score leaves a hole where voices live.
       // `hush`: for that long the words get the air almost to themselves.
       const u = this._under.gain, c = this._cut.gain, end = t + sec - 0.1;
-      this._instead(u, hush ? 0.25 : 0.6, 0.03, t); this._instead(c, hush ? -13 : -10, 0.03, t);
-      if (hush) { this._to(u, 0.62, 0.05, t + hush); this._to(c, -10, 0.05, t + hush); }
+      this._instead(u, hush ? 0.25 : 0.55, 0.03, t); this._instead(c, hush ? -13 : -10, 0.03, t);
+      if (hush) { this._to(u, 0.6, 0.05, t + hush); this._to(c, -10, 0.05, t + hush); }
       this._to(u, 1, 0.2, end); this._to(c, 0, 0.2, end);
     }
     this.onCaption?.(text, sec);
@@ -966,7 +966,7 @@ export class AudioEngine {
     const v = hit(CHASED, step); if (v) this._hit('tom', t, v * 0.8, { rate: [0.8, 1, 0.9, 1.2][(step >> 1) % 4], pan: step % 4 < 2 ? -0.3 : 0.3 });
     if (step === 4 || step === 12) this._hit('snare', t, 0.32);
     if (sc.stage === 3) this._hit('snare', t, Math.min(0.42, 0.12 + 0.3 * (t - sc.cueT)), { rate: 1.1, tau: 0.06 });
-    else if (step === 0 || step === 8) this._klaxon(t, 0.5, { out: sc.wide, blasts: 1, len: 0.42, up: step ? 6 : 7 });
+    else if (step === 0 || step === 8) this._klaxon(t, 0.4, { out: sc.wide, blasts: 1, len: 0.42, up: step ? 6 : 7 });
   }
 
   // Outro. Stage 0: out through the breach at full cry. 1: open space, no drums left. 2: silence. 3: peace.
@@ -1203,9 +1203,8 @@ export class AudioEngine {
     this._hit('anvil', at + 0.04, 0.8, { rate: 0.26, out: wide }); this._hit('debris', at + 0.45, 0.9, { rate: 0.55, out: wide });
     this._air(at, { type: 'lowpass', f: [5200, 3800, 160], q: 0.3, gain: 2.2, attack: 0.012, tau: 0.75, out: dry });
     this._hit('boom', at + 0.62, 0.8, { rate: 0.62, out: wide, pan: -0.5 });
-    sc.heatAt = at;
     const burn = this._bed(sc, 'fire', 'lowpass', 300, 0.4, dry);                    // and then it burns, below
-    this._to(burn.gain, 1.6, 0.25, at); this._to(burn.f, 1500, 0.5, at); this._to(burn.gain, 0.8, 0.8, at + 1.2);
+    this._to(burn.gain, 1.2, 0.2, at); this._to(burn.f, 1100, 0.4, at); this._to(burn.gain, 0.5, 0.3, at + 0.5);
     sc.burn = burn;
   }
 
@@ -1347,11 +1346,13 @@ export class AudioEngine {
 
   // The tank is dry: three coughs, each with less in it, and a click.
   _on_empty(e, t) {
+    // Dry coughs, pitched where the chase leaves room for them.
+    this._dip(0.4, t, 0.3);
     [[0, 1], [0.12, 0.7], [0.29, 0.42]].forEach(([at, v]) => {
-      this._air(t + at, { f: [380, 760, 130], q: 0.8, gain: 1.5 * v, attack: 0.006, tau: 0.035 });
-      this._tone(t + at, { wave: 'square', f0: 105, f1: 44, glide: 0.07, gain: 0.34 * v, attack: 0.003, tau: 0.03, cut: 700 });
+      this._air(t + at, { f: [1300, 2600, 420], q: 0.9, gain: 2.6 * v, attack: 0.004, tau: 0.045 });
+      this._tone(t + at, { wave: 'square', f0: 210, f1: 62, glide: 0.08, gain: 0.6 * v, attack: 0.003, tau: 0.04, cut: 1800 });
     });
-    this._tone(t + 0.42, { wave: 'triangle', f0: 1500, f1: 700, glide: 0.03, gain: 0.12, attack: 0.001, tau: 0.018 });
+    this._tone(t + 0.42, { wave: 'triangle', f0: 1500, f1: 700, glide: 0.03, gain: 0.25, attack: 0.001, tau: 0.018 });
   }
 
   // The fire has come into reach, or has been shaken off.
@@ -1367,8 +1368,8 @@ export class AudioEngine {
   _on_burst({ size = 0.5, x = 0 }, t) {
     if (!this._every('burst', 0.09)) return;
     const v = clamp(size || 0.3, 0.05, 1), pan = clamp((x || 0) / 184, -0.9, 0.9), g = this._room(0.6);
-    this._hit('boom', t, (0.35 + 1.1 * v) * g, { rate: 1.25 - 0.7 * v, pan, cut: 700 + 1500 * v, out: this.buses.fxWide });
-    if (v > 0.35) this._hit('debris', t + 0.12, 0.3 * v * g, { rate: 0.7, pan, cut: 2600, out: this.buses.fxWide });
+    this._hit('boom', t, (0.5 + 1.5 * v) * g, { rate: 1.25 - 0.7 * v, pan, cut: 700 + 1500 * v, out: this.buses.fxWide });
+    if (v > 0.35) this._hit('debris', t + 0.12, 0.6 * v * g, { rate: 0.7, pan, cut: 3400, out: this.buses.fxWide });
   }
 
   // A distance mark: a hit, and the root, fifth and octave thrown up like a flare.
@@ -1378,8 +1379,8 @@ export class AudioEngine {
     this._hit('boom', t, 0.7, { rate: 0.75, tau: 0.7, out: w }); this._hit('cymbal', t, 0.3);
     [0, 7, 12, ...(last ? [19, 24] : [])].forEach((n, i) => {
       const f = hz(root + n), at = t + i * 0.09;
-      for (const side of [-1, 1]) this._tone(at, { wave: 'sawtooth', f0: f * 0.97, f1: f, glide: 0.04, gain: 0.1, attack: 0.008, tau: 0.2 + 0.07 * i, pan: side * 0.6, cut: 3400, out: w, detune: side * 8 });
-      this._chime(at, [0, 3, 5, 8, 10][i], 0.12, 0.5, 0);
+      for (const side of [-1, 1]) this._tone(at, { wave: 'sawtooth', f0: f * 0.97, f1: f, glide: 0.04, gain: 0.17, attack: 0.008, tau: 0.2 + 0.07 * i, pan: side * 0.6, cut: 3400, out: w, detune: side * 8 });
+      this._chime(at, [0, 3, 5, 8, 10][i], 0.2, 0.5, 0);
     });
   }
 

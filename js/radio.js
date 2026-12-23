@@ -1,7 +1,7 @@
 // What mission control says over the radio. Pure data: safe to import from Node and from the browser.
 // Files are in voice/. `text` is shown as a caption whether or not the sound can be heard; `sec` is the length of the file.
 // `hush`: seconds from the start in which everything else goes nearly quiet.
-// Spoken by a stock voice of the Kokoro speech model, see the credits in README.md.
+// Spoken by the stock voice of an openly licensed speech model, see the credits in README.md.
 export const RADIO = {
   drop: { file: 'drop.mp3', text: 'Bomb’s away. Good drop.', sec: 2.02 },
   hit: { file: 'hit.mp3', text: 'Direct hit. The core is going critical.', sec: 2.35 },
