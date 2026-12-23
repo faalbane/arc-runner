@@ -429,6 +429,6 @@ export class Sim {
     // Sliding sideways past a fence is not news, only the next row is.
     if (best !== null && (this.nextGate === null || best.s !== this.nextGate.s)) this.events.push({ type: 'gate', gate: best });
     this.nextGate = best;
-    this.align = best === null ? 0 : 1 - Math.min(1, Math.abs(rollDiff(ship.roll, best.rot)) / UP);
+    this.align = best === null ? 0 : best.worth === 0 ? 1 : 1 - Math.min(1, Math.abs(rollDiff(ship.roll, best.rot)) / UP);      // any roll fits a window
   }
 }

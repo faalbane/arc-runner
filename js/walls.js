@@ -23,7 +23,7 @@ const easy = (kind) => kind in EASY;
 
 // How large each kind of opening is. `u`, `v`: half sizes along the slot and across it.
 export function opening(b, kind, rot = 0) {
-  const { rng, d } = b, r = (lo, hi) => lerp(lo, hi, rng.next()), about = r(0.94, 1.1), turned = Math.abs(rollDiff(rot, 0)) > 0.1, slant = Math.abs(Math.sin(2 * rot)) > 0.1;
+  const { rng, d } = b, r = (lo, hi) => lerp(lo, hi, rng.next()), about = r(0.94, 1.1), slant = Math.abs(Math.sin(2 * rot)) > 0.1;
   switch (kind) {
     case 'window': return { kind, rot: 0, u: lerp(6.2, 3.5, d) * about, v: lerp(3.3, 2.1, d) * r(0.92, 1.12), worth: 0 };
     case 'broken': return { kind, rot: 0, u: lerp(8.5, 6.4, d) * about, v: lerp(6.6, 5, d) * r(0.92, 1.1), worth: 0 };
@@ -31,7 +31,7 @@ export function opening(b, kind, rot = 0) {
     case 'open': return { kind, rot: 0, u: lerp(7, 4.6, d) * about, v: REACH, worth: 0 };
     case 'needle': return { kind, rot, u: lerp(2.9, 2.2, d), v: lerp(0.62, 0.54, d), worth: 2 };
     // A level wing never fits a turned slot, not even at an eighth.
-    default: return { kind: 'slit', rot, u: lerp(7.4, 3.9, d) * about, v: slant ? lerp(1, 0.8, d) : lerp(1.2, 0.8, d), worth: 1, turned };
+    default: return { kind: 'slit', rot, u: lerp(7.4, 3.9, d) * about, v: slant ? lerp(1, 0.8, d) : lerp(1.2, 0.8, d), worth: 1 };
   }
 }
 
@@ -41,7 +41,7 @@ export function offer(b, { turn = false, ways = 0 } = {}) {
   // Every angle once before any comes again, and not the last one first, so the player keeps turning.
   const rots = (turn ? [UP, Q, -Q] : [...new Set(b.rots)]).map((r) => ({ r, k: rng.next() + (Math.abs(rollDiff(r, lane.slotRot)) < 0.1 ? 0.6 : 0) })).sort((p, q) => p.k - q.k).map((e) => e.r);
   let i = 0;
-  const slot = () => opening(b, rng.chance(lerp(0.06, 0.2, d)) ? 'needle' : 'slit', rots[i++ % rots.length]);
+  const slot = () => opening(b, rng.chance(lerp(0.08, 0.26, d)) && !list.some((o) => o.worth > 1) ? 'needle' : 'slit', rots[i++ % rots.length]);
   const soft = () => opening(b, rng.weighted(Object.entries(EASY)));
   const calm = !turn && rng.chance(lerp(0.95, 0.6, d));
   if (calm) list.push(soft());

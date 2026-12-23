@@ -20,6 +20,16 @@ export const PILOTS = {
   expert:   { delay: 0.18, think: 0.13, wander: 0.2, jitter: 0.035, slip: 0.003, miss: 0.002, plan: 2.3, care: 1.3, taste: 5, nerve: 0.6, boost: 'clear' },
 };
 
+// Looking for a quiet place: the pilot keeps to a strip `half` metres to each side of `at`, dodging what comes there.
+// Or does not look at all, and just holds the stick: see blind().
+export const STRIPS = {
+  'the middle of a lane': (lane) => ({ at: () => lane * LANE, half: 14 }),
+  'a lane border': (lane) => ({ at: () => (lane + 0.5) * LANE, half: 14 }),
+  'the side wall': (lane) => ({ at: () => (lane < 0 ? -1 : 1) * (BOUNDS.x - 14), half: 14 }),
+  'between two bays': (lane) => ({ at: () => (lane < 0 ? -2.5 : 2.5) * LANE, half: 14 }),
+  'a slow drift': (lane) => ({ at: (sim) => lane * LANE + (lane < 0 ? 1 : -1) * 6 * sim.time, half: 9 }),
+};
+
 const Q = Math.PI / 4, DT = 0.13, H = 1.5, NX = 35, NY = 19, NR = 4, PAD = 4;      // cells of 1.5 m; rolls 0, 45, 90, 135 degrees
 const PY = NY + 2 * PAD, PC = (NX + 2 * PAD) * PY, SIZE = PC * NR, RADIUS = Math.hypot(SHIP.hw, SHIP.hh);
 const Y0 = -((NY - 1) / 2) * H, cell = (r, i, j) => r * PC + (i + PAD) * PY + j + PAD;
@@ -33,6 +43,7 @@ export class Pilot {
     this.sim = sim; this.rng = new Rng(`pilot${seed}`); this.inp = makeInput(); this.inp.mode = 'stick';
     this.t = this.next = this.wx = this.wy = 0; this.press = null; this.open = false;
     this.known = new Map();                                         // prim: when it has sunk in
+    this.strip ??= null;
     this.edges = [sim.ship.s]; this.first = 0; this.layers = new Map(); this.x0 = null; this.route = [];
   }
   normal() { return Math.sqrt(-2 * Math.log(1 - this.rng.next())) * Math.cos(2 * Math.PI * this.rng.next()); }
@@ -69,7 +80,7 @@ export class Pilot {
     const key = `${prims.length}/${holes.length}`, had = this.layers.get(k);
     if (had?.key === key) return had;
     const first = Math.min(...holes.map((g) => g.s)), row = holes.filter((g) => g.s < first + 1);      // the next row of holes in sight
-    const cost = new Float32Array(SIZE), tight = new Uint8Array(PC), aim = new Map();
+    const keep = this.strip?.at(this.sim), cost = new Float32Array(SIZE), tight = new Uint8Array(PC), aim = new Map();
     const gap = (x, y, roll, hw, hh, far) => {
       let d = far;
       for (const q of prims) {
@@ -80,7 +91,7 @@ export class Pilot {
       return d;
     };
     for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) {
-      const x = x0 + i * H, y = Y0 + j * H, out = Math.abs(x) > BOUNDS.x;
+      const x = x0 + i * H, y = Y0 + j * H, out = Math.abs(x) > BOUNDS.x, stray = this.strip ? Math.max(0, Math.abs(x - keep) - this.strip.half) : 0;
       let off = row.length ? 18 : 0, spot = null;                   // line up early, and aim for the middle
       for (const g of row) {
         const c = Math.cos(g.rot), n = Math.sin(g.rot), dx = x - g.x, dy = y - g.y, along = dx * c + dy * n, side = dy * c - dx * n;
@@ -93,7 +104,7 @@ export class Pilot {
         const at = spot?.r === r && free < RADIUS + 1 && gap(spot.x, spot.y, r * Q, SHIP.hw, SHIP.hh, 1.5) > 0.1 ? spot : null;
         const d = at ? this.care : free > RADIUS + 1.2 ? 9 : free < 0.1 ? -1 : gap(x, y, r * Q, SHIP.hw, SHIP.hh, 1.5);
         if (at) aim.set(cell(r, i, j), at);
-        cost[cell(r, i, j)] = (out ? 500 : 0) + 0.09 * off + (d < 0.12 ? 500 - 100 * Math.max(-1, d) : 3 * Math.max(0, this.care - d));
+        cost[cell(r, i, j)] = (out ? 500 : 0) + 4 * stray + 0.09 * off + (d < 0.12 ? 500 - 100 * Math.max(-1, d) : 3 * Math.max(0, this.care - d));
       }
     }
     const made = { key, cost, tight, aim, busy: prims.length > 0 }; this.layers.set(k, made);
@@ -171,8 +182,16 @@ export class Pilot {
   }
 }
 
-export function flight(seed, name, { to = ESCAPE, ...o } = {}) {
-  const { think, ...person } = { ...PILOTS[name], ...o }, sim = new Sim({ seed }), pilot = new Pilot(sim, seed, { ...person, think_: think });
+// Holds the stick and does nothing else, but takes the fire out of the bargain.
+export function blind(seed, { lane = 0, ax = 0, roll = 0, y = 0, startSector = 0 } = {}) {
+  const sim = new Sim({ seed, lane, startSector }), inp = makeInput(), s0 = sim.ship.s; inp.mode = 'stick';
+  sim.ship.y = y;
+  for (let i = 0; sim.alive && !sim.escaped; i++) { inp.ax = ax; inp.flip = roll === 2 && i === 0; inp.tapL = roll === 1 && i === 0; sim.lead = 600; sim.step(1 / 60, inp); }
+  return { dist: sim.stats.dist - s0, time: sim.time };
+}
+
+export function flight(seed, name, { to = ESCAPE, lane = 0, startSector = 0, ...o } = {}) {
+  const { think, ...person } = { ...PILOTS[name], ...o }, sim = new Sim({ seed, lane, startSector }), pilot = new Pilot(sim, seed, { ...person, think_: think });
   let where = null, near = 0, boosted = 0, blast = false;
   while (sim.alive && !sim.escaped && sim.ship.s < to) {
     sim.step(1 / 60, pilot.fly(1 / 60));

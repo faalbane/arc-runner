@@ -136,7 +136,8 @@ class Builder {
     // Lanes are not equally hard at the same place. The harder ones pay better.
     this.heat = bulk || easy ? 0 : this.course.heatAt(lane.k, s0);
     this.d = clamp(difficultyAt(s0) + 0.16 * this.heat, 0, 1);
-    this.fill = 1 + 0.3 * this.heat; this.thin = 1 - 0.6 * this.heat;       // share of the loose pieces that stand, and that are missing
+    // Dense or open: how far apart the rows stand, and the share of loose pieces that stand, and that are missing.
+    this.pace = 1 - 0.12 * this.heat; this.fill = 1 + 0.35 * this.heat; this.thin = 1 - 0.7 * this.heat;
     this.margin = marginAt(s0);
     this.edge = lane.edge;                           // openings keep this far from its borders
     this.info = sectorInfo(this.course.sectorAt(s0));
@@ -347,7 +348,7 @@ function nextRot(b) {
 // A city of cubes on a lattice. Streets run straight through it and get blocked one after the other: the
 // street you are in is always the next one to close.
 function blocks(b) {
-  const { rng, d, looks } = b, beat = b.easy ? 1.5 : b.between(1.1, 0.9), gx = 8.5, gy = 7;
+  const { rng, d, looks } = b, beat = b.easy ? 1.5 : b.between(1.1, 0.9) * b.pace, gx = 8.5, gy = 7;
   const n = b.easy ? 4 : rng.int(4, 5), reach = b.reach(beat), x0 = b.x, y0 = b.y;
   b.turn(0, b.front);
   const rows = [], pts = [];
@@ -483,7 +484,7 @@ const shapes = (b, round) => ({
 function pillars(b) {
   const { rng, looks, info } = b, round = looks.round && rng.chance(0.7), slab = !round && rng.chance(0.4);
   slalom(b, {
-    axis: 'x', rows: b.easy ? 4 : rng.int(5, 7), beat: b.easy ? 1.5 : b.between(1.1, 0.92), step: b.easy ? [6.2, 7.4] : undefined,
+    axis: 'x', rows: b.easy ? 4 : rng.int(5, 7), beat: b.easy ? 1.5 : b.between(1.1, 0.92) * b.pace, step: b.easy ? [6.2, 7.4] : undefined,
     narrow: b.easy ? 0 : b.between(0.3, 0.45), must: !b.easy && info.def.id === 'spine',
     swap: b.d > 0.5 && rng.chance(0.35),
     hs: () => slab ? rng.range(3, 5) : rng.range(1.6, 3), slim: b.between(2.36, 1.9), wide: [3.6, 4.6], gap: b.easy ? [8.8, 10.4] : [6.2, 8],
@@ -494,7 +495,7 @@ function pillars(b) {
 function beams(b) {
   const { rng, looks } = b;
   slalom(b, {
-    axis: 'y', rows: b.easy ? 4 : rng.int(5, 6), beat: b.easy ? 1.5 : b.between(1.1, 0.92),
+    axis: 'y', rows: b.easy ? 4 : rng.int(5, 6), beat: b.easy ? 1.5 : b.between(1.1, 0.92) * b.pace,
     narrow: b.easy ? 0 : b.between(0.25, 0.4), swap: !b.easy && b.d > 0.15 && rng.chance(0.45), miss: 0.3,
     hs: () => rng.range(1.2, 2.6), slim: b.between(2.36, 1.75), wide: [3.4, 4.4], gap: [6.8, 8.6],
     ...shapes(b, looks.round && rng.chance(0.4)),
@@ -505,7 +506,7 @@ function beams(b) {
 function monoliths(b) {
   const { rng } = b, tops = rng.range(0, 6);
   slalom(b, {
-    axis: 'x', rows: rng.int(5, 6), beat: b.between(1.3, 1.1), narrow: b.between(0.45, 0.6), must: true, miss: 0.08,
+    axis: 'x', rows: rng.int(5, 6), beat: b.between(1.3, 1.1) * b.pace, narrow: b.between(0.45, 0.6), must: true, miss: 0.08,
     hs: () => b.m(rng.range(0.09, 0.15)), slim: b.between(2.36, 1.95), wide: [1.5, 2.1], gap: [8.6, 10],
     bar: (r, x, w) => {
       // The skyline rolls, but never drops low enough to fly over.
@@ -723,7 +724,7 @@ function iris(b) {
 // Rams that punch in from both sides, out of sleeves at the borders of the lane, or down and up from ceiling and
 // floor. Each storey leaves one way through.
 function pistons(b) {
-  const { rng, looks } = b, n = rng.int(4, 6), beat = b.between(1.35, 1.1);
+  const { rng, looks } = b, n = rng.int(4, 6), beat = b.between(1.35, 1.1) * b.pace;
   b.turn(0, b.front);
   let s = b.front + b.m(0.25), slimBefore = true, flat = rng.chance(0.5);
   for (let i = 0; i < n; i++, flat = !flat) {                              // rams move along x, or along y
@@ -776,7 +777,7 @@ function pistons(b) {
 
 // Threads of light: loose ladders strung between posts, barred windows that fit at one roll only, and wheels of light that turn.
 function lasers(b) {
-  const { rng, d, easy } = b, n = easy ? 4 : rng.int(5, 7), beat = easy ? 1.5 : b.between(1.08, 0.92);
+  const { rng, d, easy } = b, n = easy ? 4 : rng.int(5, 7), beat = easy ? 1.5 : b.between(1.08, 0.92) * b.pace;
   b.turn(0, b.front);
   const line = (s, x, y, half, rot, motion = null) => b.prim(s, x, y, 0.06, half, 0.06, 'laser', { rot, shape: 'cylX', motion });
   const rows = [];
@@ -853,7 +854,7 @@ function lasers(b) {
 
 // The hull is torn open here: tumbling rock and plating, less order than anywhere else.
 function debris(b) {
-  const { rng, looks } = b, beat = b.between(1.08, 0.9), n = rng.int(4, 5), gap = b.m(beat);
+  const { rng, looks } = b, beat = b.between(1.08, 0.9) * b.pace, n = rng.int(4, 5), gap = b.m(beat);
   b.turn(0, b.front);
   const pts = [], rows = [];
   let x = b.x, y = b.y, s = b.front + 6;
