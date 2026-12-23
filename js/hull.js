@@ -339,7 +339,7 @@ export class Parts {
 
   // Writes the lists. groups: [{ ids, s0, s1, x0, x1 }], near to far.
   draw(camera, groups) {
-    const { data: D, form: F, size: R, fine, fair, gone, lists } = this;
+    const { data: D, form: F, size: R, fine, fair, gone, lists } = this; if (!lists[0].mesh.visible) return;      // a scene is on
     if (this.any) {
       for (let i = 0; i < this.dirty.length; i++) if (this.dirty[i]) this.table.addUpdateRange(i * PER_ROW * STRIDE, PER_ROW * STRIDE);
       this.table.needsUpdate = true; this.dirty.fill(0); this.any = false;
@@ -432,15 +432,15 @@ export class Bursts {
         in vec2 vQ; in vec3 vP; flat in vec4 vC;
         float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(hash21(i), hash21(i+vec2(1,0)), f.x), mix(hash21(i+vec2(0,1)), hash21(i+vec2(1,1)), f.x), f.y); }
         void main(){
-          float r = length(vQ), t = vC.x, clear = 1. - arcFogAmt(vP)*.85; if (r > 1.) discard;
+          float r = length(vQ), t = vC.x, clear = 1. - arcFogAmt(vP)*.62; if (r > 1.) discard;
           if (vC.z < .5) {                                 // the light it throws into the haze
             float g = pow(1. - r, 2.6)*(exp(-t*2.4) + 1.6*exp(-t*14.))*smoothstep(0., .05, t);
-            outColor = vec4(vec3(1.,.42,.13)*g*1.9*clear, 0.); return;
+            outColor = vec4(vec3(1.,.42,.13)*g*2.6*clear, 0.); return;
           }
           vec2 q = vQ*2. + vC.y*70.; q += (vn(q*1.3 + t*.5) - .5)*1.2;
           float n = vn(q)*.55 + vn(q*2.2 + 3.)*.28 + vn(q*4.6 + 8.)*.17, body = 1. - r*r;
           float den = smoothstep(.14, .74, body*.95 + (n - .5)*1.0 - vC.w*.22)*smoothstep(1., .3, vC.w);
-          float e = exp(-t*1.25)*(.30 + 2.1*smoothstep(.30, .82, n)*body);
+          float e = exp(-t*1.0)*(.30 + 2.1*smoothstep(.30, .82, n)*body);
           vec3 col = vec3(2.8*e, 1.2*e*e, .8*e*e*e*e)*e + (uFogB*.10 + uAmbT*.05)*(.4 + n);
           outColor = vec4(min(col, vec3(7.))*clear + arcHaze(vP - cameraPosition)*(1. - clear), 1.)*den*.95;
         }` });

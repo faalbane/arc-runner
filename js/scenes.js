@@ -29,8 +29,9 @@ for (let m = -MORE; m < MORE; m++) SLOTS.push({ kind: 'pier', m, x: (m + 0.5) * 
 for (const m of SIDES) SLOTS.push({ kind: 'wall', m, x: m * (MORE * BAY + HALF), x0: m > 0 ? F - 8 : -F - 320, x1: m > 0 ? F + 320 : 8 - F });
 SLOTS.push({ kind: 'hall', m: 0, x: 0, x0: -F - 700, x1: F + 100 });
 SLOTS.forEach((q, i) => { q.i = i; });
-// Where the floor and the ceiling of each sector are, for the explosions.
-export const FLOORS = [[-62, 62], [-54, 84], [-58, 52], [-50, 96], [-56, 96], [-52, 100]];
+// Where something can blow up in sight of the ship, by sector: the lowest and the highest place over x. The vaults come down towards the piers.
+const DEPTH = [-58, -50, -54, -46, -56, -50], HEIGHT = [96, 108, 52, 92, 88, 96], bow = (x) => { const u = (x / BAY - Math.round(x / BAY)) * 2; return 1 - u * u; };
+export const span = (k, x) => [DEPTH[k], k < 2 ? 30 + (HEIGHT[k] - 30) * bow(x) : HEIGHT[k]];
 
 // Builds one chunk. It keeps what it needs in short names, because the scenes below say little else.
 class Kit {

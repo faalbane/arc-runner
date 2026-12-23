@@ -7,11 +7,11 @@ import { LAYER } from './textures.js';
 import { Rng } from './rng.js';
 import { posePrim } from './collide.js';
 import { sectorInfo, LAST } from './sectors.js';
-import { CHUNK, SLOTS, ACCENTS, LAMPS, FLOORS, qAxis, qMul, ALONG_S, ALONG_X, buildChunk } from './scenes.js';
+import { CHUNK, SLOTS, ACCENTS, LAMPS, span, qAxis, qMul, ALONG_S, ALONG_X, buildChunk } from './scenes.js';
 import { SECTOR_LEN, REBASE, VIEW_AHEAD, VIEW_BEHIND, LANE, WALL_X, ESCAPE } from './config.js';
 
 const ARC = [0.62, 0.92, 1.0];                    // the colour of the arc: aligned gates, cells, ribbons
-const LEAD = 260;                                 // everything is planned this far beyond what can be seen
+const LEAD = 260, PAST = 150;                     // everything is planned this far beyond what can be seen, and kept this long: the title looks a little back
 const PER_FRAME = 170, IN_HASTE = 1400;           // parts put up per frame: in flight, and while a new run opens up
 const HASTE_MS = 3;                               // and never longer than this at a time
 
@@ -31,7 +31,7 @@ const LOOK = {
 export class World {
   constructor({ high = true } = {}) {
     this.object = new THREE.Group(); this.high = high;
-    this.parts = new Parts(high ? 40000 : 24000, high); this.pools = Object.fromEntries(this.parts.lists.map((l) => [l.mesh.name, l]));
+    this.parts = new Parts(high ? 32000 : 28000, high); this.pools = Object.fromEntries(this.parts.lists.map((l) => [l.mesh.name, l]));
     this.shafts = new Shafts(700); this.bursts = new Bursts(high ? 10 : 6);
     this.sky = makeSky(); this.groups = [];
     this.object.add(new Eye((camera) => this.parts.draw(camera, this.groups)), this.sky, ...this.parts.lists.map((l) => l.mesh), this.shafts.mesh, this.bursts.puffs, this.bursts.pieces);
@@ -44,7 +44,7 @@ export class World {
   reset(s, seed) {
     this.parts.clear(); this.shafts.clear(); this.bursts.clear();
     this.seed = seed >>> 0; this.from = s; this.base = Math.floor(Math.max(0, s) / REBASE) * REBASE; U.uBase.value = this.base;
-    this.patterns = new Map(); this.chunks = new Map(); this.cells = new Map(); this.gates = []; this.groups.length = 0;
+    this.patterns = new Map(); this.chunks = new Map(); this.cells = new Map(); this.gates = []; this.groups.length = 0; for (const m of this.marks || []) m.own = null;
     this.jobs = []; this.work = 0; this.fresh = true; this.frame = 0; this.far = 0;
     this.rb = new Rng(this.seed ^ 0x5eed1e55); this.burstAt = Math.max(0, s) + 420; this.events.length = 0; U.uBurst.value.w = 0;
   }
@@ -66,9 +66,14 @@ export class World {
     const walls = new Set(p.gates.filter((g) => g.kind !== 'gap').map((g) => g.s)), x = p.lane * LANE, L = LOOK[p.prims.find((q) => q.gate)?.look] || LOOK.panel;
     for (const s of walls) {
       const front = Math.min(...p.prims.filter((q) => q.gate && Math.abs(q.s - s) < q.hs + 1).map((q) => q.s - q.hs)), o = { uv: 24, tint: L.tint.map((c) => c * 0.8), glow: 0.4, bevel: 0.4 };
+      const put = (u, y, hx, hy, hz, layer, more) => this.put(e, 'box', { x: x + u, y, z: this.z(front - hz + 0.2), hx, hy, hz, layer, seed: 1 + r.next(), ...o, ...more });
       for (const m of [-1, 1]) {
-        for (const [y, h, d, layer] of [[26, 2, 1.5, LAYER.rib], [31, 1.2, 0.9, LAYER.hazard], [61, 2.6, 1.9, LAYER.rib]]) this.put(e, 'box', { x, y: m * y, z: this.z(front - d + 0.2), hx: LANE / 2, hy: h, hz: d, layer, seed: 1 + r.next(), ...o });
-        for (const u of [-1, 0, 1]) this.put(e, 'box', { x: x + u * (LANE / 2 - 1.7), y: m * 57, z: this.z(front - 0.7), hx: u ? 1.6 : 2.6, hy: 33, hz: 1, layer: u ? LAYER.greeble : LAYER.pipes, seed: 1 + r.next(), ...o });
+        put(0, m * 26, LANE / 2, 2, 1.5, LAYER.rib); put(0, m * 31, LANE / 2, 1.2, 0.9, LAYER.hazard); put(0, m * 61, LANE / 2, 2.6, 1.9, LAYER.rib);
+        for (const u of [-1, 1]) put(u * (LANE / 2 - 1.7), m * 57, 1.6, 33, 1, LAYER.greeble);
+        for (const y of [46, 76]) {                 // what fills the fields between them is a matter of chance
+          if (r.chance(0.4)) put(r.range(-3, 3), m * y, r.range(1.8, 3), 13, 1.2, LAYER.pipes);
+          for (const u of [-17, 17]) if (r.chance(0.55)) put(u + r.range(-3, 3), m * (y + r.range(-3, 3)), r.range(5, 12), r.range(3, 9), r.range(0.6, 2.4), r.pick([LAYER.greeble, LAYER.panel, LAYER.windows, LAYER.pipes]), { uv: 34, glow: 1.6 });
+        }
       }
       yield;
     }
@@ -164,9 +169,9 @@ export class World {
     // Near the end the Arc runs straight, and the hall is built further ahead: the way out must be seen from far off.
     const full = VIEW_AHEAD + 1700 * smooth((S - (ESCAPE - 3400)) / 900);
     U.uBend.value.multiplyScalar(1 - smooth((S - (ESCAPE - 4600)) / 2000));
-    this.plan(sim, S, X, full); this.build(dt, S, full);
+    this.plan(sim, S, full); this.build(dt, S, full);
     for (const e of this.patterns.values()) {
-      const near = e.s0 - S, gap = aside(e, X); if (e.s1 - S < gap / 6 - VIEW_BEHIND) continue;
+      const near = e.s0 - S, gap = Math.max(0, e.x0 - X, X - e.x1);      // metres ahead, metres to the side
       if (near < 700 || (this.frame + e.id) % 3 === 0) for (const m of e.movers) this.pose1(m, S);           // far off a third of the frames will do
       if (e.bare.length && gap * 1.7 < RELIEF + 60) this.finish(e, S, gap * 1.7);
     }
@@ -175,24 +180,23 @@ export class World {
   }
 
   // What is needed from here on, and what is not any more. The hall is planned in chunks, and each of those in slots
-  // side by side. A slot far to the side is out of sight long before the ship is level with it, and never comes back.
-  plan(sim, S, X, full) {
-    const c0 = Math.max(0, Math.floor((S - VIEW_BEHIND) / CHUNK)), c1 = Math.min(Math.floor((ESCAPE - 1) / CHUNK), Math.floor((S + full + LEAD) / CHUNK));
-    const past = (e) => e.s1 < S + aside(e, X) / 6 - VIEW_BEHIND;
+  // side by side.
+  plan(sim, S, full) {
+    const c0 = Math.max(0, Math.floor((S - PAST) / CHUNK)), c1 = Math.min(Math.floor((ESCAPE - 1) / CHUNK), Math.floor((S + full + LEAD) / CHUNK));
     let changed = this.fresh;
     for (let n = c0; n <= c1; n++) for (const slot of SLOTS) {
       const key = n * 16 + slot.i; if (this.chunks.has(key)) continue;
-      const e = { ids: [], shafts: [], s0: n * CHUNK, s1: (n + 1) * CHUNK, x0: slot.x0, x1: slot.x1, gone: false }; if (past(e)) continue;
+      const e = { ids: [], shafts: [], s0: n * CHUNK, s1: (n + 1) * CHUNK, x0: slot.x0, x1: slot.x1, gone: false };
       this.chunks.set(key, e); this.jobs.push({ e, it: buildChunk(this, e, n, slot) }); changed = true;
     }
-    for (const [key, e] of this.chunks) if (past(e)) { this.drop(e); this.chunks.delete(key); changed = true; }
+    for (const [key, e] of this.chunks) if (e.s1 < S - PAST) { this.drop(e); this.chunks.delete(key); changed = true; }
     for (const p of sim.course.patterns) {
       if (p.s0 > S + VIEW_AHEAD + LEAD) break;
-      if (p.s1 < S - VIEW_BEHIND || this.patterns.has(p)) continue;
+      if (p.s1 < S - PAST || this.patterns.has(p)) continue;
       const e = { ids: [], shafts: [], movers: [], bare: [], id: p.id, gates: p.gates, cells: p.cells, s0: p.s0, s1: p.s1, x0: p.lane * LANE - LANE / 2, x1: p.lane * LANE + LANE / 2, gone: false };
       this.patterns.set(p, e); this.jobs.push({ e, it: this.addPattern(p, e) }); changed = true;
     }
-    for (const [p, e] of this.patterns) if (e.s1 < S - VIEW_BEHIND) { this.drop(e); for (const c of e.cells) this.cells.delete(c.id); this.gates = this.gates.filter((g) => !e.gates.includes(g.g)); this.patterns.delete(p); changed = true; }
+    for (const [p, e] of this.patterns) if (e.s1 < S - PAST) { this.drop(e); for (const c of e.cells) this.cells.delete(c.id); this.gates = this.gates.filter((g) => !e.gates.includes(g.g)); this.patterns.delete(p); changed = true; }
     if (changed) { this.groups = [...this.patterns.values(), ...this.chunks.values()].sort((a, b) => a.s0 - b.s0); if (this.marks) for (const m of this.marks) if (m.own) this.groups.push(m.own); }
   }
 
@@ -234,13 +238,12 @@ export class World {
     U.uAlarm.value = Math.pow(0.5 + 0.5 * Math.sin(t * (4.4 + 1.6 * (sim.danger > 0 ? 1 : 0))), 2) * (0.62 + 0.38 * Math.max(far, sim.danger || 0));
     b.w *= Math.exp(-dt * 2.3); if (b.w < 0.01) b.w = 0;
     if (S < this.burstAt || S < 0 || S > ESCAPE - 200) return;
-    const r = this.rb, [low, high] = FLOORS[at0(S)], k = r.next(), m = ship.x > WALL_X - 330 ? (k < 0.4 ? 1 : -1) : ship.x < 330 - WALL_X ? (k < 0.4 ? -1 : 1) : r.sign(), size = r.range(13, 24) * (1 + 0.7 * far);
-    // Always over before the ship gets there, and never inside the volume it can reach. In sight wherever the ship is:
-    // above and below it, to either side, and in the side wall if that is near.
-    const s = S + ship.speed * r.range(3.4, 6.5) + 60, x = ship.x + m * r.range(15, 330), wall = Math.abs(x) > WALL_X - 30;
-    const y = wall ? (r.chance(0.6) ? r.range(34, high) : r.range(low, -34)) : r.chance(0.55) ? high - r.range(0, 10) : low + r.range(0, 8);
-    this.burst(wall ? Math.sign(x) * (WALL_X + r.range(2, 26)) : x, y, s, size, r);
-    this.burstAt += (1050 - 860 * Math.pow(far, 0.7)) * r.range(0.6, 1.4);
+    // In sight wherever across the hall the ship is: above or below it, to either side, and in the side wall if that is near.
+    const r = this.rb, ahead = ship.speed * r.range(0.8, 1.9) + 50, side = Math.min(300, ahead * 0.55), x = ship.x + r.range(-side, side), wall = Math.abs(x) > WALL_X - 24, [low, high] = span(at0(S), x);
+    const y = wall ? r.sign() * r.range(38, 60) : r.chance(0.6) ? r.range(Math.max(36, high - 44), high - 6) : low + r.range(0, 5);
+    // No larger than it can be without its smoke drifting into the volume that is flown through
+    this.burst(wall ? Math.sign(x) * (WALL_X + r.range(0, 12)) : x, y, S + ahead, Math.min(r.range(22, 38) * (1 + 0.6 * far), (Math.abs(y) - 16) / 1.35), r);
+    this.burstAt += (900 - 710 * Math.pow(far, 0.7)) * r.range(0.6, 1.4);
   }
   burst(x, y, s, size, r = this.rb) {
     if (s > ESCAPE + 400) return;
@@ -294,7 +297,7 @@ export class World {
   }
   handle(ev) {
     if (ev.type === 'cell') for (const i of this.cells.get(ev.id) || []) { this.parts.color(i, 0, 0, 0, 0); this.parts.move(i, 0, 0, 1e4); }
-    if (ev.type === 'thread' && ev.gate) { const e = this.gates.find((g) => g.g.id === ev.gate.id); if (e) e.hit = 1; }
+    if ((ev.type === 'thread' || ev.type === 'pass') && ev.gate) { const e = this.gates.find((g) => g.g.id === ev.gate.id); if (e) e.hit = ev.type === 'pass' ? 0.3 : 1; }
   }
 }
 // Three asks an LOD which level to show just before it gathers what is to be drawn: the moment to write the lists, for that camera.
@@ -303,7 +306,6 @@ class Eye extends THREE.LOD { constructor(look) { super(); this.look = look; } u
 // How the light around a way through looks, by what it is worth: half width of its lines, brightness, shader.
 const GATES = [{ w: 0.26, gain: 4.4, layer: -7, tint: [0.55, 0.78, 1] }, { w: 0.15, gain: 7.5, layer: -5 }, { w: 0.15, gain: 12, layer: -6, tint: [1, 0.82, 0.6] }];
 const CELL = qMul(qAxis(0, 0, 1, Math.PI / 4), qAxis(1, 0, 0, Math.PI / 4));       // a pickup stands on its corner
-const aside = (e, X) => Math.max(0, e.x0 - X, X - e.x1);                              // metres from the ship to the side of something
 // Floating text for the marks.
 function makeSign(label, dist, col) {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 256; const g = c.getContext('2d');
