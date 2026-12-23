@@ -38,6 +38,12 @@ The live site is served from the branch `gh-pages`: pushing there puts it online
 nobody gets an old one from a cache; the tests tell you if you forget.
 If the address changes, update `LINKS.site` in `js/config.js`, the `og:image` and `twitter:image` tags in `index.html`, and the Play link above.
 
+## Players
+
+The [numbers](https://faalbane.github.io/arc-runner/stats.html) show how many people play, and nothing about who they are: no cookies, no identifiers,
+no other company. On the first run of a day the game asks GitHub for a tiny file in the release `counter`, and GitHub counts how often that happens.
+`.github/workflows/counter.yml` makes that release when it is started by hand, and from then on writes down the count of each day.
+
 ## Where things are
 
 `SPEC.md` describes the design and how the modules fit together. In short: `course.js` lays fifteen lanes side by side, each with a path

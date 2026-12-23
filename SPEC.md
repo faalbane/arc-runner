@@ -54,6 +54,7 @@ The ship flies in |x| <= BOUNDS.x (541), |y| <= BOUNDS.y (14). The side walls st
 | audio.js, radio.js | all sound, synthesised, and the recorded radio voice (files in voice/) | no |
 | input.js, ui.js, share.js, index.html, css/style.css | controls, HUD, screens, share card | no |
 | main.js | boot, states, chase camera, frame loop | no |
+| counter.js, stats.html, .github/workflows/counter.yml, tools/counter.mjs | how many people play: one request to GitHub per browser and day, a nightly note, a page with the numbers | yes |
 
 ## Obstacles
 Every solid thing on the course is a prim, and every collision is a 2D test in the x/y plane while the ship overlaps the prim along s:

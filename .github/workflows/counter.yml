@@ -1,0 +1,34 @@
+# Counts the players, see js/counter.js. Started by hand it makes the release "counter" with the files that are counted.
+# From then on it runs by itself every night and writes down what the day has brought. It is never started by anybody else.
+name: Play counter
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 5 * * *'      # just after midnight in New York
+permissions:
+  contents: write
+concurrency: counter
+jobs:
+  counter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Get the code
+        run: git clone -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+      - name: Make the counter
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if gh release view counter > /dev/null 2>&1; then echo "The counter is running already." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          node tools/counter.mjs new > text.md
+          mkdir files; for kind in new-phone new-computer back-phone back-computer; do echo "one player" > "files/$kind.txt"; done
+          gh release create counter files/*.txt --prerelease --title "Play counter" --notes-file text.md
+          echo "The counter is running. The numbers: https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/stats.html" >> "$GITHUB_STEP_SUMMARY"
+      - name: Write down the day
+        if: github.event_name == 'schedule'
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/counter" > release.json 2> problem.txt || { if grep -q "HTTP 404" problem.txt; then echo "Not started yet."; exit 0; fi; cat problem.txt; exit 1; }
+          node tools/counter.mjs day release.json "$(TZ=America/New_York date -d '12 hours ago' +%F)" > text.md
+          gh release edit counter --notes-file text.md

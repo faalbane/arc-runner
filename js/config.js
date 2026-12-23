@@ -2,6 +2,7 @@
 
 export const LINKS = {
   site: 'https://faalbane.github.io/arc-runner/',
+  counter: 'https://github.com/faalbane/arc-runner/releases/download/counter',      // see counter.js
   coffee: 'https://buymeacoffee.com/faalbane',
   x: 'https://x.com/faalbane',
   xHandle: 'faalbane',

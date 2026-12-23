@@ -13,6 +13,7 @@ import { UI } from './ui.js';
 import { AudioEngine } from './audio.js';
 import { Cinema } from './cinema.js';
 import { parseChallenge, makeCard } from './share.js';
+import { countPlayer } from './counter.js';
 import { dailySeed, DAILY_EPOCH } from './rng.js';
 import { sectorInfo } from './sectors.js';
 import { rollDiff } from './collide.js';
@@ -98,7 +99,7 @@ function start(m = mode, { intro = state === 'title' && !dev?.bot && !dev?.secto
   launch();
 }
 function launch() {
-  state = 'play'; ui.show('play'); input.enabled = true; audio.startRun(sim.course.sectorAt(sim.ship.s));
+  state = 'play'; ui.show('play'); input.enabled = true; audio.startRun(sim.course.sectorAt(sim.ship.s)); if (!dev) countPlayer(store, small);
   const n = sim.course.sectorAt(sim.ship.s), info = sectorInfo(n); setSectorUi(n); ui.sector(info.title, info.def.line);
   canvas.focus?.({ preventScroll: true });
 }
