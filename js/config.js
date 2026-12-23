@@ -15,7 +15,7 @@ export const SHIP = { hw: 1.25, hh: 0.22, hl: 1.45 };
 // every lane with its own obstacles and its own way through. Lanes are not walls: fly from one to the next at will.
 export const LANE = 72, LANES = 2;
 // How far the ship may travel from the centre line. Beyond it stand the side walls, their inner face at WALL_X.
-export const BOUNDS = { x: 174, y: 14 };
+export const BOUNDS = { x: 180, y: 14 };
 export const WALL_X = 184;
 
 // The way out. Reach it and you have escaped.

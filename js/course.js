@@ -4,7 +4,7 @@
 // (where a good pilot would be, and at what roll), and it always works in the same order: first the path, then
 // the obstacles around it. An obstacle that would come within the margin of the ship as it flies that path is
 // dropped, so every lane can be flown from start to end. Nothing a lane builds leaves its own strip, so no lane
-// can block the path of another. Two or three times per sector a bulkhead crosses all of them at one distance.
+// can block the path of another. Twice per sector a bulkhead, now and then a double one, crosses all of them at one distance.
 //
 // The lane that is furthest behind always grows next. That keeps the list of patterns in order of both id and
 // s0, and makes a course the same whoever asks for it, and however far ahead.
@@ -928,7 +928,7 @@ export class Course {
       plan.push(a, b);
       return plan;
     }
-    const count = v < 200 && rng.chance(0.5) ? 3 : 2, lead = v * lerp(1.95, 1.2, d), after = v * 1.3;
+    const count = 2, lead = v * lerp(1.95, 1.2, d), after = v * 1.3;
     let used = 0;
     for (let i = 0; i < count; i++) {
       const walls = [wall()], b = { clear: 0, hop: 11, walls, depth: 2 * walls[0].hs, open: null };
