@@ -1,13 +1,14 @@
-// How the ship handles, what counts as a hit, and what is scored.
+// How the ship handles, what counts as a hit, what is scored, and the race against the fire.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim } from '../js/sim.js';
 import { makeInput } from '../js/bot.js';
 import { Rng } from '../js/rng.js';
-import { ARC, BOUNDS, SHIP, SECTOR_LEN, speedAt, lateralMax } from '../js/config.js';
+import { ARC, BOOST, BLAST, BOUNDS, ESCAPE, LANE, SHIP, SECTOR_LEN, speedAt, lateralMax } from '../js/config.js';
 
 const UP = Math.PI / 2, Q = Math.PI / 4;
 const near = (a, b, e, msg = '') => assert.ok(Math.abs(a - b) <= e, `${msg} ${a} is not ${b}`);
+const PICK = 1.6;                                         // a cell is picked up this far from the hull
 const input = (o) => ({ ...makeInput(), ...o });
 
 // A run with an empty course, or with just the prims and gates given.
@@ -16,8 +17,8 @@ function arena({ prims = [], gates = [], cells = [], s = 1000, ...o } = {}) {
   const full = (p) => ({ hs: 1, hx: 1, hy: 1, rot: 0, kind: 'box', look: 'panel', shape: 'box', tint: 0, motion: null, gate: false, grazed: false, ...p });
   sim.course.extend = () => {}; sim.course.prune = () => {};
   sim.course.patterns.length = 0;
-  sim.course.patterns.push({ id: 0, type: 'test', s0: 0, s1: 1e9, sector: 0, prims: prims.map(full), cells,
-    gates: gates.map((g, id) => ({ id, from: g.s, kind: 'slit', halfLen: 6, halfGap: 1, rot: 0, x: 0, y: 0, ...g })) });
+  sim.course.patterns.push({ id: 0, lane: 0, type: 'test', s0: 0, s1: 1e9, sector: 0, prims: prims.map(full), cells,
+    gates: gates.map((g, id) => ({ id, lane: 0, from: g.s, kind: 'slit', halfLen: 6, halfGap: 1, rot: 0, x: 0, y: 0, ...g })) });
   sim.ship.s = s; sim.ship.speed = speedAt(s); sim.sector = sim.course.sectorAt(s);
   return sim;
 }
@@ -94,16 +95,35 @@ test('steering is quick, heavy and calm', () => {
   const stick = arena();
   fly(stick, 0.25, input({ mode: 'stick', ax: 1, ay: 1 }));
   near(Math.hypot(stick.ship.vx, stick.ship.vy), lateralMax(stick.ship.speed), 3, 'full stick, full speed, also on a diagonal');
+  // Half a stick is half the speed: the stick is analog.
+  const half = arena();
+  fly(half, 0.5, input({ mode: 'stick', ax: 0.5 }));
+  near(half.ship.vx, lateralMax(half.ship.speed) / 2, 0.5);
 });
 
-test('the bounds are soft but firm', () => {
-  for (const o of [{ mode: 'stick', ax: 1, ay: 1 }, { px: 500, py: 500 }]) {
+test('floor and ceiling are soft but firm, the side walls hard: the ship slides along and comes away freely', () => {
+  for (const side of [-1, 1]) for (const o of [{ mode: 'stick', ax: side, ay: side }, { px: side * 500, py: side * 500 }]) {
     const sim = arena();
-    let mx = 0, my = 0;
-    fly(sim, 3, input(o), 1 / 60, (m) => { mx = Math.max(mx, m.ship.x); my = Math.max(my, m.ship.y); });
-    near(sim.ship.x, BOUNDS.x, 0.3); near(sim.ship.y, BOUNDS.y, 0.3);
-    assert.ok(mx < BOUNDS.x + 0.8 && my < BOUNDS.y + 0.8, `${mx} ${my}`);
+    sim.ship.x = side * (BOUNDS.x - 40);
+    let mx = 0, my = 0, after = 0;
+    const ev = fly(sim, 3, input(o), 1 / 60, (m) => { mx = Math.max(mx, side * m.ship.x); my = Math.max(my, side * m.ship.y); });
+    near(sim.ship.x, side * BOUNDS.x, 0.1); near(sim.ship.y, side * BOUNDS.y, 0.3);
+    assert.ok(mx <= BOUNDS.x && my <= BOUNDS.y, `${mx} ${my}`);
+    const scrapes = ev.filter((e) => e.type === 'scrape');
+    assert.ok(scrapes.length > 6 && scrapes.length < 26 && scrapes.every((e) => e.side === side), `${scrapes.length} scrapes`);
+    assert.ok(sim.alive && sim.ship.speed > 0.99 * speedAt(sim.ship.s), 'it costs no speed');
+    fly(sim, 0.35, input({ mode: 'stick', ax: -side }), 1 / 60, () => { after++; });
+    assert.ok(side * sim.ship.x < BOUNDS.x - 6, 'not stuck');
+    assert.ok(!types(fly(sim, 0.5, input({ mode: 'stick' }))).includes('scrape'));
   }
+});
+
+test('from one side wall to the other nothing holds the ship back', () => {
+  const sim = arena();
+  sim.ship.x = -BOUNDS.x;
+  let t = 0;
+  while (sim.ship.x < BOUNDS.x - 0.2 && t < 20) { fly(sim, 0.1, input({ mode: 'stick', ax: 1 })); t += 0.1; }
+  assert.ok(t < 2 * BOUNDS.x / lateralMax(sim.ship.cruise) + 1.2, `${t} s`);
 });
 
 test('flight hardly depends on the frame rate', () => {
@@ -113,12 +133,21 @@ test('flight hardly depends on the frame rate', () => {
     return sim.ship;
   });
   for (const e of end) for (const k of ['s', 'x', 'y', 'roll']) near(e[k], end[2][k], 0.05, k);
+  // The same for the tank, the boost and the distance to the fire: held, let go, and held until it runs dry.
+  const race = [1 / 20, 1 / 30, 1 / 60, 1 / 144].map((dt) => {
+    const sim = arena();
+    fly(sim, 1, input({ boost: true }), dt); fly(sim, 1, input({}), dt); fly(sim, 4, input({ boost: true }), dt);
+    return { s: sim.ship.s, lead: sim.lead - BLAST.most, fuel: sim.fuel, boost: sim.ship.boost };
+  });
+  for (const e of race) { near(e.s, race[2].s, 2, 's'); near(e.lead, race[2].lead, 2, 'lead'); near(e.fuel, race[2].fuel, 0.01, 'fuel'); near(e.boost, race[2].boost, 0.02, 'boost'); }
 });
 
-test('nothing is skipped at top speed: a beam of 0.12 m, at any phase and frame rate', () => {
+test('nothing is skipped at top speed on full boost: a beam of 0.12 m, at any phase and frame rate', () => {
   for (const dt of [1 / 20, 1 / 30, 1 / 60, 1 / 144]) for (let k = 0; k < 60; k++) {
-    const sim = arena({ s: 200000, prims: [{ s: 200020 + k * 0.17, x: 0, y: 0.1, hs: 0.06, hx: 100, hy: 0.06 }] });
-    const ev = fly(sim, 0.4, input({}), dt);
+    const sim = arena({ s: 90000, prims: [{ s: 90030 + k * 0.17, x: 0, y: 0.1, hs: 0.06, hx: 100, hy: 0.06 }] });
+    sim.ship.boost = 1;
+    const ev = fly(sim, 0.4, input({ boost: true }), dt);
+    assert.ok(sim.stats.topSpeed > 370);
     assert.ok(types(ev).includes('crash'), `dt ${dt}, phase ${k}`);
   }
 });
@@ -161,7 +190,7 @@ test('no second crash that nobody could have avoided', () => {
 
   // A row of walls 0.8 s apart, each hiding the next. The usual time runs out just before the third.
   const v = speedAt(1000), at = [1, 2, 3, 4].map((k) => 1000 + 0.8 * v * k);
-  const row = arena({ prims: at.map((s) => ({ s, x: 0, y: 0, hx: 90, hy: 90 })), gates: at.map((s) => ({ s, x: 60 })) });
+  const row = arena({ prims: at.map((s) => ({ s, x: 0, y: 0, hx: 90, hy: 90 })), gates: at.map((s) => ({ s, x: 20 })) });
   row.shield = true;
   const ev = types(fly(row, 6));
   assert.equal(ev.filter((t) => t === 'shieldBreak').length, 1);
@@ -203,10 +232,13 @@ test('threads, perfect threads and the charge', () => {
 });
 
 test('cells are picked up once, from close by', () => {
-  const cells = [[1100, 0, 0], [1120, 2.9, 0], [1140, 3.4, 0], [1160, 0, 1.7]].map(([s, x, y], id) => ({ id, s, x, y, taken: false }));
-  const sim = arena({ cells }), ev = fly(sim, 2).filter((e) => e.type === 'cell');
+  const cells = [[1100, 0, 0], [1120, SHIP.hw + PICK - 0.1, 0], [1140, SHIP.hw + PICK + 0.1, 0], [1160, 0, SHIP.hh + PICK - 0.1]].map(([s, x, y], id) => ({ id, s, x, y, taken: false }));
+  const sim = arena({ cells }); sim.fuel = 0;
+  const ev = fly(sim, 2).filter((e) => e.type === 'cell');
+  near(sim.fuel, 3 * BOOST.cell + 2 * BOOST.regen, 1e-3);
   assert.deepEqual(ev.map((e) => e.s), [1100, 1120, 1160]);
-  near(sim.arc, 3 * ARC.cell, 1e-9);
+  assert.deepEqual(ev.map((e) => e.id), [0, 1, 3]);
+  assert.equal(sim.arc, 0, 'cells are fuel, not armour');
 });
 
 test('aim assist helps a near miss and never a wrong roll', () => {
@@ -246,7 +278,7 @@ test('mashing every button at once ends in a normal flight', () => {
     const rng = new Rng(seed), sim = new Sim({ seed, immortal: true }), i = input({});
     for (let k = 0; k < 900; k++) {
       Object.assign(i, { mode: rng.pick(['point', 'stick']), px: rng.range(-1e6, 1e6), py: rng.range(-1e6, 1e6), ax: rng.int(-1, 1), ay: rng.int(-1, 1),
-        rollHold: rng.int(-1, 1), tapL: rng.chance(0.5), tapR: rng.chance(0.5), flip: rng.chance(0.3) });
+        rollHold: rng.int(-1, 1), boost: rng.chance(0.5), tapL: rng.chance(0.5), tapR: rng.chance(0.5), flip: rng.chance(0.3) });
       sim.step(rng.range(0, 0.1), i);
       assert.ok(Math.abs(sim.ship.x) < BOUNDS.x + 1 && Math.abs(sim.ship.y) < BOUNDS.y + 1 && Math.abs(sim.ship.rollVel) < 60);
     }
@@ -262,4 +294,102 @@ test('odd input does no harm', () => {
   near(sim.time, 1 / 20 + 1 / 60, 1e-9);
   assert.ok(Number.isFinite(sim.ship.x + sim.ship.s));
   assert.equal(new Sim({ seed: 9, startSector: 3 }).ship.s, 3 * SECTOR_LEN);
+});
+
+test('boost: half as fast again within a moment, for as long as the tank lasts', () => {
+  const sim = arena({ s: 5000 });
+  let at90 = 0, on = 0;
+  const ev = fly(sim, 5, input({ boost: true }), 1 / 60, (m, t) => { if (!at90 && m.ship.boost > 0.9) at90 = t; if (m.boosting) on = t; });
+  assert.ok(at90 < 0.45, `90% after ${at90}`);
+  near(on, 1 / BOOST.burn, 0.05, 'burns for');
+  near(sim.stats.topSpeed / speedAt(5000 + 3 * 1.45 * speedAt(5000)), 1 + BOOST.gain, 0.04);
+  assert.deepEqual(types(ev).filter((e) => e === 'boost' || e === 'empty'), ['boost', 'empty', 'boost']);
+  assert.ok(sim.dry && !sim.boosting && sim.ship.boost < 0.01, 'still held, but dry: no stutter');
+  near(sim.ship.speed, sim.ship.cruise, 1);
+  // It fills up while the button is down, but only lights again at a new press.
+  assert.ok(sim.fuel > BOOST.least);
+  fly(sim, 0.05); assert.equal(sim.dry, false);
+  assert.deepEqual(types(fly(sim, 0.1, input({ boost: true }))), ['boost']);
+});
+
+test('boost: taps, the trickle, and a press on an empty tank', () => {
+  const sim = arena({ s: 5000 });
+  for (let k = 0; k < 6; k++) { fly(sim, 0.1, input({ boost: true })); fly(sim, 0.1); }
+  near(sim.fuel, 1 - 0.6 * BOOST.burn + 0.6 * BOOST.regen, 0.02);
+  sim.fuel = 0; fly(sim, 1 / BOOST.regen); near(sim.fuel, 1, 1e-6); fly(sim, 1); assert.equal(sim.fuel, 1);
+  sim.fuel = 0.02;
+  assert.deepEqual(types(fly(sim, 0.5, input({ boost: true }))), ['empty'], 'says so once');
+  assert.equal(sim.boosting, false);
+  fly(sim, 0.1); sim.refuel(BOOST.least);
+  assert.deepEqual(types(fly(sim, 0.05, input({ boost: true }))), ['boost']);
+  // Never more than full, never less than nothing.
+  sim.refuel(5); assert.equal(sim.fuel, 1);
+  // A wreck does not burn.
+  const hit = arena({ prims: [{ s: 1100, x: 0, y: 0, hs: 2, hx: 5, hy: 5 }] });
+  fly(hit, 2, input({ boost: true })); assert.equal(hit.boosting, false);
+});
+
+test('a threaded gap is worth fuel', () => {
+  const sim = arena({ gates: [{ s: 1050 }] }); sim.fuel = 0;
+  fly(sim, 1); near(sim.fuel, BOOST.thread + BOOST.regen, 2e-3);
+});
+
+test('the fire gains on a cruising ship, loses to a boosting one, and says when it is near', () => {
+  const sim = arena({ s: 3000 }), start = sim.lead;
+  assert.ok(start <= BLAST.most && start > BLAST.near && sim.danger === 0);
+  fly(sim, 5); const slow = start - sim.lead;
+  near(slow, 5 * BLAST.close[0], 5);
+  sim.lead = BLAST.near + 1;
+  let ev = fly(sim, 2); assert.deepEqual(ev.filter((e) => e.type === 'danger').map((e) => e.on), [true]);
+  assert.ok(sim.danger > 0 && sim.danger < 0.1);
+  sim.lead = 100; fly(sim, 3, input({ boost: true }));
+  near(sim.lead - 100, 3 * (BOOST.gain * speedAt(3900) - BLAST.close[0]), 20, 'ground won with one tank');
+  sim.lead = 1.12 * BLAST.near; sim.fuel = 1; fly(sim, 0.05);
+  ev = fly(sim, 1, input({ boost: true }));
+  assert.deepEqual(ev.filter((e) => e.type === 'danger').map((e) => e.on), [false]);
+  for (let k = 0; k < 5; k++) { sim.fuel = 1; fly(sim, 2, input({ boost: true })); fly(sim, 0.1); }
+  assert.ok(sim.lead <= BLAST.most, 'a lead over the most is not banked');
+  // It comes on faster the longer the run.
+  const late = arena({ s: 80000 }), far = late.lead; fly(late, 2); assert.ok(far - late.lead > 2 * 0.95 * BLAST.close[1]);
+});
+
+test('caught: the run ends in fire, shield or not', () => {
+  const sim = arena({ s: 3000 }); sim.lead = 8; sim.shield = true;
+  const ev = fly(sim, 6), c = ev.filter((e) => e.type === 'crash');
+  assert.equal(c.length, 1); assert.equal(c[0].look, 'blast'); assert.equal(sim.alive, false);
+  assert.ok(sim.stats.dist > 3000 && sim.stats.dist < 3000 + 4 * speedAt(3500));
+  assert.ok(!types(ev).includes('shieldBreak'));
+});
+
+test('the way out: one escape, no more fire, and the ship flies on', () => {
+  const sim = arena({ s: ESCAPE - 300 }); sim.lead = 60;
+  const ev = types(fly(sim, 6));
+  assert.equal(ev.filter((e) => e === 'escape').length, 1);
+  assert.ok(sim.escaped && sim.alive && sim.danger === 0 && sim.ship.s > ESCAPE + 800 && !ev.includes('crash'));
+  // Neck and neck: whoever is over the line is out.
+  const close = arena({ s: ESCAPE - 1 }); close.lead = 0.01;
+  close.step(1 / 60, input({})); assert.ok(close.escaped && close.alive);
+});
+
+test('milestones are called once each', () => {
+  const sim = arena({ s: 9900 }), all = fly(sim, 3).filter((e) => e.type === 'milestone').map((e) => e.dist);
+  assert.deepEqual(all, [10000]);
+});
+
+test('the next gate is one that has to do with the ship', () => {
+  const gates = [{ s: 1300, x: LANE, lane: 1 }, { s: 1400, x: 5 }, { s: 1400, x: 5 - LANE, lane: -1 }];
+  const at = (x) => { const sim = arena({ gates }); sim.ship.x = x; sim.step(1 / 60, input({ px: x })); return sim.nextGate; };
+  assert.equal(at(0).s, 1400); assert.equal(at(0).x, 5, 'not the one in the next lane');
+  assert.equal(at(LANE - 8).s, 1300);
+  assert.equal(at(-LANE).x, 5 - LANE, 'in the lane beside it, the slot of that lane');
+  assert.equal(at(3 * LANE), null, 'nothing within reach');
+  // Changing lanes, the next one comes into play before the border is crossed.
+  assert.equal(at(LANE - 29).s, 1300);
+});
+
+test('aim assist works for the stick, and gives way to a pilot who wants out', () => {
+  // The stick is let go near the middle of a slot: the ship is led in, enough to fit. Pushed firmly sideways: it goes.
+  const go = (ax, x = 0) => { const s = 3000, sim = arena({ s, gates: [{ s: s + 130, rot: UP, halfGap: 1.1 }] }); sim.ship.roll = sim.ship.rollTo = UP; sim.ship.x = x; fly(sim, 0.7, input({ mode: 'stick', ax })); return sim.ship.x; };
+  assert.ok(Math.abs(go(0, 1.6)) < 1.1 - SHIP.hh, `${go(0, 1.6)}`);
+  assert.ok(go(1) > 15);
 });

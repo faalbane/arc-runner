@@ -1,96 +1,106 @@
-// The proof that courses can be flown, that they must be flown, and that a step is cheap.
+// The proof that every lane can be flown to the way out, that it must be flown, and that a step is cheap.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim } from '../js/sim.js';
 import { botInput, makeInput } from '../js/bot.js';
 import { Rng } from '../js/rng.js';
+import { LANES, ESCAPE, BLAST, speedAt } from '../js/config.js';
 
-const TO = 25000, SEEDS = 80;
+const ALL = Array.from({ length: 2 * LANES + 1 }, (_, i) => i - LANES), KM = 1000;
 
-// `edit` may spoil the bot's input. Returns the finished run.
-function run(seed, dts, { edit, ...o } = {}) {
+// `edit` may spoil the bot's input, or the sim. Returns the finished run.
+function run(seed, { to = ESCAPE, dt = () => 1 / 60, edit, ...o } = {}) {
   const sim = new Sim({ seed, ...o }), inp = makeInput();
-  for (let i = 0; sim.alive && sim.ship.s < TO; i++) { botInput(sim, inp); edit?.(inp, sim); sim.step(dts(i), inp); }
+  for (let i = 0; sim.alive && !sim.escaped && sim.ship.s < to; i++) { botInput(sim, inp); edit?.(inp, sim); sim.step(dt(i), inp); }
   return sim;
 }
-const where = (sim) => sim.course.patterns.find((p) => p.s1 >= sim.stats.dist - 5)?.type;
+const where = (sim) => `${sim.course.patterns.find((p) => p.s1 >= sim.stats.dist - 5 && Math.abs(p.lane * 72 - sim.ship.x) <= 37)?.type} at ${sim.stats.dist.toFixed(0)}, lead ${sim.lead.toFixed(0)}`;
+const safe = (sim, name) => assert.ok(sim.alive && sim.hits === 0, `${name}: ${sim.hits} hits, ${where(sim)}`);
+// Out of reach of the fire, for tests that are about the walls.
+const cold = (sim) => { sim.lead = BLAST.most; };
 
-const clocks = {
-  '1/60': () => () => 1 / 60,
-  '1/30': () => () => 1 / 30,
-  'jittered 1/20 to 1/144': (seed) => { const r = new Rng(seed * 31 + 5); return () => 1 / r.range(20, 144); },
-};
-for (const [name, clock] of Object.entries(clocks)) {
-  test(`the bot flies ${TO / 1000} km on ${SEEDS} seeds without one hit, frames of ${name}`, () => {
-    let threads = 0, perfects = 0;
-    for (let seed = 0; seed < SEEDS; seed++) {
-      // No aim assist: the path itself has to be good enough.
-      const sim = run(seed, clock(seed), { assist: false });
-      assert.ok(sim.alive && sim.hits === 0, `seed ${seed}: ${sim.hits} hits, ${where(sim)} at ${sim.stats.dist.toFixed(0)}`);
-      threads += sim.stats.threads; perfects += sim.stats.perfects;
-    }
-    console.log(`# ${name}: ${SEEDS} of ${SEEDS} alive, ${(threads / SEEDS).toFixed(1)} threads each, ${(100 * perfects / threads).toFixed(1)}% perfect`);
-  });
-}
-
-test('it survives late starts and later laps too', () => {
-  for (let seed = 0; seed < 20; seed++) for (const startSector of [1, 2, 3, 4, 5, 8]) {
-    const sim = run(seed, () => 1 / 60, { startSector });
-    assert.ok(sim.alive && sim.hits === 0, `seed ${seed} from sector ${startSector}: ${where(sim)} at ${sim.stats.dist}`);
+test('the bot escapes in every lane, with the fire behind it and the fuel it finds', () => {
+  let time = 0, least = Infinity, threads = 0, perfects = 0, danger = 0;
+  for (let seed = 0; seed < 5; seed++) for (const lane of ALL) {
+    // No aim assist: the path itself has to be good enough.
+    const sim = run(seed, { lane, assist: false, edit: (i, m) => { least = Math.min(least, m.lead); danger += m.danger > 0; } });
+    safe(sim, `seed ${seed}, lane ${lane}`); assert.ok(sim.escaped);
+    time += sim.time; threads += sim.stats.threads; perfects += sim.stats.perfects;
   }
-  for (let seed = 0; seed < 10; seed++) {
-    const sim = new Sim({ seed: `far${seed}`, startSector: 10 }), inp = makeInput();
-    while (sim.alive && sim.ship.s < 70000) sim.step(1 / 60, botInput(sim, inp));
-    assert.ok(sim.alive && sim.hits === 0, `far ${seed}: ${where(sim)} at ${sim.stats.dist}`);
+  console.log(`# 25 escapes, ${(time / 25).toFixed(0)} s each, ${(threads / 25).toFixed(0)} threads, ${(100 * perfects / threads).toFixed(0)}% perfect; the fire came as near as ${least.toFixed(0)} m, in danger ${(100 * danger / 60 / time).toFixed(1)}% of the time`);
+});
+
+test('every lane can be flown at a cruise, and on full boost from start to end', () => {
+  for (let seed = 10; seed < 13; seed++) for (const lane of ALL) {
+    safe(run(seed, { lane, assist: false, edit: (i, m) => { cold(m); i.boost = false; } }), `cruising, seed ${seed}, lane ${lane}`);
+    const sim = run(seed, { lane, assist: false, edit: (i, m) => { cold(m); m.fuel = 1; i.boost = true; } });
+    safe(sim, `on full boost, seed ${seed}, lane ${lane}`);
+    assert.ok(sim.stats.topSpeed > 1.49 * speedAt(ESCAPE));
+  }
+});
+
+test('the frame rate does not matter, nor does the aim assist get in the way', () => {
+  for (const [name, clock] of [['1/30', () => () => 1 / 30], ['1/20 to 1/144', (seed) => { const r = new Rng(seed * 31 + 5); return () => 1 / r.range(20, 144); }]]) {
+    for (let seed = 0; seed < 2; seed++) for (const lane of ALL) for (const assist of [false, true]) safe(run(seed, { lane, to: 30 * KM, assist, dt: clock(seed) }), `${name}, seed ${seed}, lane ${lane}`);
+  }
+});
+
+test('it survives late starts too', () => {
+  for (let seed = 0; seed < 6; seed++) for (const startSector of [1, 2, 3, 4, 5, 8, 23]) {
+    safe(run(seed, { startSector, lane: ALL[seed % 5], to: Math.min(ESCAPE, startSector * 4 * KM + 20 * KM) }), `seed ${seed} from sector ${startSector}`);
   }
 });
 
 const report = (name, d) => { d.sort((a, b) => a - b); console.log(`# ${name}: median ${d[d.length >> 1].toFixed(0)} m, longest ${d[d.length - 1].toFixed(0)} m`); };
 
-test('doing nothing is fatal', () => {
-  const d = [];
-  for (let seed = 0; seed < 200; seed++) d.push(run(seed, () => 1 / 60, { edit: (i) => Object.assign(i, makeInput()) }).stats.dist);
-  report('do nothing', d);
-  assert.ok(d.filter((s) => s < 3000).length >= 198);
+test('doing nothing is fatal, and so is never rolling or never levelling out', () => {
+  const idle = [], level = [], edge = [];
+  for (let seed = 0; seed < 100; seed++) {
+    const lane = ALL[seed % 5];
+    idle.push(run(seed, { lane, edit: (i) => Object.assign(i, makeInput(), { px: lane * 72 }) }).stats.dist);
+    level.push(run(seed, { lane, edit: (i, m) => { cold(m); i.flip = i.tapL = i.tapR = false; } }).stats.dist);
+    edge.push(run(seed, { lane, edit: (i, m) => { cold(m); i.tapL = i.tapR = false; i.flip = m.time === 0; } }).stats.dist);
+  }
+  report('do nothing', idle); report('level only', level); report('on edge only', edge);
+  assert.ok(idle.filter((s) => s < 5000).length >= 99);
+  assert.ok(level.filter((s) => s < 6000).length >= 94 && edge.filter((s) => s < 16000).length >= 94);
 });
 
-test('never rolling is fatal within 3 km, never levelling out within 10', () => {
-  const level = [], edge = [];
-  for (let seed = 0; seed < 200; seed++) {
-    level.push(run(seed, () => 1 / 60, { edit: (i) => { i.flip = i.tapL = i.tapR = false; } }).stats.dist);
-    edge.push(run(seed, () => 1 / 60, { edit: (i, sim) => { i.tapL = i.tapR = false; i.flip = sim.time === 0; } }).stats.dist);
+test('whoever never boosts is caught, and boosting is worth it', () => {
+  const t = [];
+  for (let seed = 0; seed < 6; seed++) {
+    const sim = run(seed, { lane: ALL[seed % 5], edit: (i) => { i.boost = false; } });
+    assert.ok(!sim.alive && sim.lead <= 0, 'only the fire can stop this pilot');
+    t.push(sim.time);
   }
-  report('level only', level); report('on edge only', edge);
-  assert.ok(level.filter((s) => s < 3000).length >= 190, `${level.filter((s) => s < 3000).length} of 200`);
-  assert.ok(edge.filter((s) => s < 10000).length >= 190, `${edge.filter((s) => s < 10000).length} of 200`);
+  console.log(`# without boost the fire catches up after ${Math.min(...t).toFixed(0)} to ${Math.max(...t).toFixed(0)} s`);
+  assert.ok(Math.min(...t) > 85 && Math.max(...t) < 150);
 });
 
 test('a step costs little', () => {
-  run('warm', () => 1 / 60);
-  let steps = 0, worst = 0, sum = 0;
-  for (let seed = 0; seed < 8; seed++) {
+  run('warm', { to: 40 * KM });
+  let steps = 0, sum = 0; const slow = [];
+  for (let seed = 0; seed < 4; seed++) {
     const sim = new Sim({ seed: `cost${seed}` }), inp = makeInput();
-    while (sim.ship.s < TO) {
+    while (sim.ship.s < 60 * KM && sim.alive) {
       botInput(sim, inp);
       const t = performance.now(); sim.step(1 / 60, inp); const e = performance.now() - t;
-      sum += e; steps++; worst = Math.max(worst, e);
+      sum += e; steps++; slow.push(e);
     }
   }
-  console.log(`# ${(sum / steps * 1000).toFixed(1)} us per step on average, worst ${worst.toFixed(2)} ms (includes building the course)`);
+  slow.sort((a, b) => b - a);
+  console.log(`# ${(sum / steps * 1000).toFixed(1)} us per step on average, one in a thousand over ${slow[Math.floor(steps / 1000)].toFixed(2)} ms, worst ${slow[0].toFixed(2)} ms (includes building the course)`);
   assert.ok(sum / steps < 0.2, `${sum / steps} ms`);
 });
 
-test('150 km in one run: nothing piles up', () => {
-  const sim = new Sim({ seed: 'long' }), inp = makeInput();
+test('all the way in one run: nothing piles up', () => {
   let patterns = 0, prims = 0, path = 0;
-  while (sim.alive && sim.ship.s < 150000) {
-    sim.step(1 / 30, botInput(sim, inp));
-    const { course } = sim;
+  const sim = run('long', { dt: () => 1 / 30, edit: (i, { course }) => {
     patterns = Math.max(patterns, course.patterns.length);
     prims = Math.max(prims, course.patterns.reduce((n, p) => n + p.prims.length, 0));
-    path = Math.max(path, course.path.knots.length + course.path.turns.length);
-  }
-  assert.ok(sim.alive && sim.hits === 0, `${where(sim)} at ${sim.stats.dist}`);
+    path = Math.max(path, course.lanes.reduce((n, l) => n + l.path.knots.length + l.path.turns.length, 0));
+  } });
+  safe(sim, 'long');
   console.log(`# held at most ${patterns} patterns, ${prims} prims, ${path} path points`);
-  assert.ok(patterns < 16 && prims < 600 && path < 160);
+  assert.ok(patterns < 40 && prims < 1200 && path < 500);
 });
