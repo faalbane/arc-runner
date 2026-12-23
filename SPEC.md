@@ -1,0 +1,152 @@
+# Arc Runner: design and module contracts
+
+A browser flying game. You pilot a small, wide, flat ship through the inside of the Arc, a derelict vessel so
+large it curves away from you. Speed only goes up. One number matters: how far you got.
+Inspirations: the pick-up-and-die purity of Cube Runner, and the feeling of a trench run inside a capital ship.
+All designs, names and sounds are original. Nothing may copy a film's ships, sounds or names.
+
+Static site, no build step, ES modules, only dependency `vendor/three.module.min.js` (r188). Runs from GitHub
+Pages and inside a sandboxed iframe (localStorage may throw, `window.open`, Web Share, device motion may be missing).
+Style: small modern plain JS, 2-space indent, short comments that explain why. No TypeScript, no frameworks.
+
+## Space
+Course space: `s` forward metres, `x` right, `y` up. Render space: X=x, Y=y, Z = -(s - U.uBase.value).
+Roll `a` is radians, positive = counter-clockwise seen from behind the ship (three's rotation.z).
+The ship is symmetric under a half turn: compare rolls modulo PI.
+
+## Files
+| file | what | pure (Node-safe) |
+|---|---|---|
+| config.js, rng.js, sectors.js | constants, seeded RNG, palettes. Already written, read them | yes |
+| collide.js, course.js, sim.js, bot.js | game rules | yes |
+| glsl.js | shared uniforms `U`, `arcMaterial()`, lighting. Already written, read it | no |
+| textures.js, world.js, post.js, main.js | hull rendering, scenery, post, loop | no |
+| ship.js, fx.js | ship model, trails, shield, explosion, sparks, speed streaks | no |
+| audio.js | all sound, synthesised | no |
+| input.js, ui.js, share.js, index.html, css/style.css | controls, HUD, screens, share card | no |
+
+## Obstacles
+Every solid thing on the course is a prim, and every collision is a 2D test in the x/y plane while the ship
+overlaps the prim along s:
+```js
+{ s, x, y, hs, hx, hy, rot,        // centre, half sizes, rotation about the s axis
+  kind: 'box' | 'disc',            // disc: circle of radius hx in x/y (rocks, pipes seen end-on)
+  look: 'panel'|'greeble'|'rib'|'hazard'|'mono'|'beam'|'laser'|'rock'|'blade'|'column',  // material, for the renderer
+  shape: 'box' | 'cylY' | 'cylX' | 'cylS' | 'rock',  // how to draw it; cylY/cylX: round bar along local y/x
+  tint: 0..1,                      // small brightness variation
+  motion: null | { type:'spin', rate, cx, cy } | { type:'slide', dx, dy, range } | { type:'sway', dx, dy, freq } }
+```
+**Motion depends on distance, never on time.** With `dz = prim.s - ship.s`:
+spin rotates the prim about (cx,cy) by `rate*dz` (and adds that to rot); slide offsets by `(dx,dy)*clamp(dz/range,0,1)`;
+sway offsets by `(dx,dy)*sin(dz*freq)`. At dz=0 every prim is at its nominal place, so a course is fair and
+identical at any speed. `posePrim(prim, shipS, out)` in collide.js returns `{x,y,rot}`, and the renderer uses the same function.
+
+## course.js
+```js
+class Course {
+  constructor(seed, { startSector = 0 } = {})
+  patterns   // array, in order: { id, type, s0, s1, sector, prims:[], gates:[], cells:[] }
+  extend(toS)          // generate until the course reaches toS; deterministic for a seed however it is called
+  prune(beforeS)       // forget patterns that ended before s
+  sectorAt(s)          // integer sector number n (use sectorInfo(n) from sectors.js)
+  pathAt(s, out)       // {x, y, roll} on the golden path
+}
+gate = { id, s, x, y, rot, halfLen, halfGap, kind:'slit'|'gap' }   // a hole to thread; rot = roll that fits
+cell = { id, s, x, y }                                             // glowing pickup on the golden path
+```
+The generator lays the golden path first (where a good pilot would be, including roll), then puts obstacles around
+it. A candidate prim that comes within the margin of the ship box swept along the path is dropped or moved.
+So every course can be flown.
+
+Sector length is SECTOR_LEN. The first 260 m of the run are empty; keep the last 160 m and first 200 m of each sector clear of prims
+(a colossal gateway is drawn there by the renderer). Patterns (difficulty 0..1 grows with distance, no cap on laps):
+- `blocks`: a field of cubes, 3..14 m, some huge, filling x ±70, y ±45 so it feels endless
+- `pillars`: full-height columns (hy 160); weave left and right. Later some gaps are too narrow for a level wing: go through on edge
+- `beams`: full-width girders (hx 200); weave up and down
+- `slit`: a wall over the whole play area (at least ±75 × ±50, sometimes 200) with one slot, made of 4 prims rotated with the slot. Slot length 15→8 m,
+  gap 2.7→1.6 m. The wing is 3 m wide, so a level ship cannot pass an upright slot. Slots sit only at multiples of 45°
+- `corkscrew`: 4..7 slits in a row, each turned 45° more, small moves between them
+- `knife`: two huge slabs with a 2.6..3.4 m channel, 120..260 m long, flown on edge, with bars across it to go over and under
+- `rotor`: a wheel of 3..6 blades spinning on a hub
+- `iris`: slabs that slide shut as you come, leaving a slot at the moment you cross
+- `pistons`: big blocks that slide in from the sides, floor and ceiling
+- `lasers`: thin beams (0.12 m) in rows or fans, some swaying
+- `debris`: rocks and torn plates, discs and tilted boxes, turning slowly
+- `monoliths`: tall thin black slabs standing in rows like a library, some lanes only wide enough on edge
+Sector mix: intake: blocks, pillars, beams, then slits at 0° and 90°. spine: slits, narrow pillars, knife, beams.
+foundry: rotors, pistons, slits with diagonals. archive: monoliths, corkscrew, slits, beams. breach: debris, slits (diagonal), knife.
+heart: lasers, iris, corkscrew, rotor. From lap 2 every sector may borrow any pattern.
+First-run teaching: in sector 0 of the intake lap 0, order is fixed: ~2 easy blocks/pillars patterns, a wide level slit (gap 3.2), then the first upright slit
+(gap 3.0, with 3.5 s of clear run-up), then mixed.
+Pacing: plan the path so the sideways speed it needs stays under 45% of lateralMax(speedAt(s)) and there are 1.6 s (easy) to 0.75 s (hard)
+between gates; a 90° turn needs 0.5 s. After any wall that blocks the view leave at least 1.2 s before the next prim.
+Cells: short runs of 4..9, 14 m apart, on the golden path, mostly leading into gates.
+Keep prim counts sane: under 90 per pattern, about 500 alive in a 1500 m window.
+
+## sim.js
+```js
+class Sim {
+  constructor({ seed, startSector = 0, immortal = false })
+  course; alive; time
+  ship = { s, x, y, vx, vy, roll, rollVel, bank, speed, invuln }   // bank: small visual lean from steering, not used in collisions
+  arc                 // 0..1 charge;  shield: boolean
+  stats = { dist, threads, perfects, grazes, cells, topSpeed, streak, bestStreak }
+  nextGate            // the nearest gate ahead or null
+  align               // 0..1: how well roll fits nextGate (1 = fits)
+  events              // array cleared at the start of each step
+  step(dt, input)     // dt is clamped to 1/20 and sub-stepped so nothing is skipped at top speed
+}
+input = { mode:'point'|'stick', px, py,   // point: wanted position in course metres
+          ax, ay,                          // stick: -1..1
+          rollHold: -1|0|1, tapL, tapR, flip }   // tap/flip are one-shot booleans; +1 = counter-clockwise
+```
+Events: `{type}` plus data: `thread {perfect, gate}`, `graze {x,y,side}`, `cell {x,y,s}`, `shieldUp`, `shieldBreak {x,y}`, `crash {x,y,nx,ny,look}`,
+`sector {n}`, `flip {dir}`, `whoosh {side, size}` (a prim edge passed close by, for sound), `gate {gate}` (nextGate changed).
+Rules: threading charges ARC.thread (perfect: ARC.perfect), grazes ARC.graze (once per prim), cells ARC.cell. At 1 the shield arms and
+charge returns to 0. A hit with a shield: `shieldBreak`, invuln for ARC.invuln seconds. Without: `crash`, alive=false; after that step() lets the wreck drift and slow down (3 s).
+`stats.dist` is the ship's s. Forward speed is speedAt(s).
+Roll: flip goes to upright (nearest ±90°) if near level, or back to nearest level if near upright; tapL/tapR turn to the next 45° detent
+in that direction (queue quickly repeated taps); rollHold spins at ROLL.rate; when let go it settles to the nearest detent. Motion eases, no jumps.
+Aim assist: within ~0.35 s of a gate, if roll is nearly right and the ship would nearly fit, nudge gently (max 5 m/s) towards the slot's thin axis centre.
+
+## bot.js
+`botInput(sim, out)`: flies the golden path with look-ahead, using the same input struct as a person ('point' mode, tap/flip or a rollHold).
+Used for the title screen demo and as the proof that courses are flyable.
+
+## ship.js / fx.js
+```js
+class ShipView { constructor(); object /* Object3D in render space */;
+  update(dt, sim, U)      // place, roll+bank, engine glow, wingtip ribbons, shield arcs, charge glow
+  explode(); reset(); setVisible(b) }
+class Fx { constructor(); object; update(dt, sim, U); handle(event, sim); reset() }  // sparks, streaks, cell bursts, shockwave, wreck pieces
+```
+Hull half span 1.6, half thickness ~0.32, length ~4.4, nose towards -z. Materials via arcMaterial so sector light rolls across the hull.
+Everything additive must stay under HDR ~12 so bloom does not blow out. Everything that is drawn uses arcBend().
+
+## audio.js
+```js
+class AudioEngine { constructor(); async unlock(); setMuted(b); muted;
+  startRun(n); setSector(n); update(dt, { speed01, arc, shield, alive, align, height }); handle(event); endRun(); title(); suspend(); resume() }
+```
+No files; everything is synthesised. Music follows `sectorInfo(n).def.mood`.
+
+## input.js
+```js
+class Input { constructor(canvas, { touchRoot }); enabled; sample(dt, sim) /* -> input struct */; onAny(cb); touch /* bool */; reset() }
+```
+Mouse: pointer position is where the ship goes. Click or Space: flip. Wheel or Q/E (also , / .): tap turns 45°, holding Q/E spins.
+Arrows/WASD: stick. Touch: drag anywhere to steer (relative, 1:1.35), buttons bottom right: FLIP, and turn left/right (tap/hold). Gamepad: left stick,
+A flip, bumpers turn. Esc/P pause. M mute. The latest device used wins. Arrow keys and Space must not scroll the page.
+
+## ui.js / share.js
+```js
+class UI { constructor({ onStart(mode), onRetry(), onHome(), onPause(), onResume(), onMute(b), onShareImage() });
+  show('loading'|'title'|'play'|'pause'|'over'); progress(0..1);
+  hud({ dist, speed, arc, shield, align, gateIn /* s until gate or null */, best });  // called every frame: must be cheap
+  toast(kind, text)  // 'thread'|'perfect'|'graze'|'shield'|'break'|'record'
+  sector(title, line); hint(text|null); over(result); title(info) }
+result = { mode:'endless'|'daily'|'challenge', dist, best, isBest, sectorTitle, threads, perfects, grazes, topSpeed, time, seed, day, challenge:{dist}|null }
+info = { best, day, dailyBest, challenge }
+```
+share.js: `shareUrl(result)` → `${site}?c=<seed base36>.<dist>`, `parseChallenge(location.search)`, `shareText(result)`,
+`xIntent(result)` → `https://x.com/intent/post?text=..&url=..`, `async makeCard(frameCanvas, result)` → a 1200×675 canvas.
