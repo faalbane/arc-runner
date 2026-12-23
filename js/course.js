@@ -5,7 +5,7 @@
 // the obstacles around it. An obstacle that would come within the margin of the ship as it flies that path is
 // dropped, so every lane can be flown from start to end. Nothing a lane builds leaves its own strip, so no lane
 // can block the path of another. Twice per sector a bulkhead, now and then a double one, crosses all of them at one distance.
-// Every wall has several ways through (walls.js); the golden path takes one of them, not always the easy one.
+// Every wall has several ways through (walls.js); the golden path takes one of them, and not always the easy one.
 // Between the bays of the hall, and along its side walls, stand arcades: streams of columns of their own.
 //
 // The lane that is furthest behind always grows next. That keeps the list of patterns in order of both id and
@@ -298,6 +298,7 @@ class Builder {
     } else { const n = rng.range(20, 26); l = clamp(rng.range(0.25, 0.75) * n, n - (R - to.x), to.x - L); r = n - l; }
     const beside = offer(this, { ways: rng.int(2, 3) }).filter((o) => !o.worth || Math.abs(rollDiff(o.rot, rot)) > 0.1);
     if (beside.length === 0) beside.push(opening(this, 'window'));
+    this.lane.slotRot = rot;
     raise(this, s, hs, to, [fence(rot, gap, w, l, r, bar), ...beside]);
   }
   // Doors that slide shut as you come, each in its own time.
@@ -338,13 +339,6 @@ class Builder {
 
 // ------------------------------------------------------------------------------------------ patterns
 // Each takes a Builder and returns nothing.
-
-// Which roll the next slot asks for. Mostly not the same as the last one, so the player keeps turning.
-function nextRot(b) {
-  let r;
-  do r = b.rng.pick(b.rots); while (Math.abs(rollDiff(r, b.lane.slotRot)) < 0.1 && !b.rng.chance(0.2));
-  return (b.lane.slotRot = r);
-}
 
 // A city of cubes on a lattice. Streets run straight through it and get blocked one after the other: the
 // street you are in is always the next one to close.
@@ -673,7 +667,7 @@ function wheel(b, { R, count, r, w, phi, rate }) {
   } };
 }
 
-// One giant wheel, or two smaller ones side by side, or a wheel beside a wall with a slot.
+// One giant wheel, or two smaller ones side by side, or one beside a slot, a window or a needle.
 function rotor(b) {
   const { rng, d } = b, n = rng.int(1, d > 0.45 ? 3 : 2);
   let s = b.front + b.m(0.35), spin = rng.sign();
@@ -926,8 +920,9 @@ class Lane {
   }
   // How far back, in metres, the longest open line through an opening goes.
   age(s, x, y, u, v) {
+    const { closed, cols, L } = this, i1 = Math.min(cols - 1, Math.floor((x + u - L - 1.5) / 3)), j1 = Math.min(8, Math.floor((y + v + 14) / 3.5));
     let from = s;
-    for (let i = 0; i < this.closed.length; i++) { const [cx, cy] = this.cell(i); if (Math.abs(cx - x) < u && Math.abs(cy - y) < v) from = Math.min(from, this.closed[i]); }
+    for (let i = Math.max(0, Math.ceil((x - u - L - 1.5) / 3)); i <= i1; i++) for (let j = Math.max(0, Math.ceil((y - v + 14) / 3.5)); j <= j1; j++) from = Math.min(from, closed[i * 9 + j]);
     return s - from;
   }
   cell(i) { return [this.L + 1.5 + 3 * Math.floor(i / 9), (i % 9) * 3.5 - 14]; }
@@ -979,7 +974,7 @@ export class Course {
     return clamp(0.6 * own + 0.75 * swing, -1, 1);
   }
 
-  // Everything before this is final in every lane.
+  // Everything before this is final.
   get end() { let e = Infinity; for (const l of this.streams) e = Math.min(e, l.end); return e; }
 
   // `most`: do at most this many pieces of work now. A run in progress asks far ahead, a little at a time.
