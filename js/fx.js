@@ -397,6 +397,7 @@ export class Fx {
       case 'thread': {
         const angle = e.gate?.rot ?? s.roll, drift = { vx: -s.vx * 0.5, vy: -s.vy * 0.5, angle };
         this.pulse(0, 0, 0, 0.50, 1.5, 11, 0, 0.65, 1.3, 2.2, 0.036, drift);
+        if (e.gate?.worth > 1) this.pulse(0, 0, 0, 0.60, 1.2, 14, 0, 2.6, 1.9, 1.2, 0.045, { ...drift, delay: 0.05 });      // a needle leaves a white-hot ring
         if (e.perfect) {
           this.pulse(0, 0, 0, 0.70, 1.2, 15, 0, 1.4, 2.3, 3.3, 0.055, { ...drift, delay: 0.07 });
           this.pulse(0, 0, 0, 0.22, 2.2, 3.0, 1, 0.7, 1.3, 2.2, 0.1, drift);

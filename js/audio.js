@@ -1284,7 +1284,7 @@ export class AudioEngine {
     this._bell(t, this._penta(k, 62), { gain, tau, pan, ratio: 3, index, out: this.buses.fxWide, layer: 'chime' });
   }
 
-  _on_thread({ perfect }, t) {
+  _on_thread({ perfect, gate }, t) {
     this._streak = t - this._threadT > STREAK_GAP ? 1 : this._streak + 1; this._threadT = t;
     const v = 1.55 * this._room(0.5), wide = perfect ? 0.95 : 0.55, w = this.buses.fxWide;
     this._dip(perfect ? 0.38 : 0.28, t);
@@ -1300,6 +1300,24 @@ export class AudioEngine {
       this._chime(t + 0.012, n, 0.17 * v, 0.42, 0); this._chime(t + 0.055, n + 2, 0.13 * v, 0.4, -0.7); this._chime(t + 0.1, n + 4, 0.11 * v, 0.45, 0.7);
       this._air(t, { type: 'highpass', f: [5200, 7000, 9500], q: 0.6, gain: 0.07 * v, attack: 0.05, tau: 0.2, out: w });
     } else { this._chime(t + 0.012, n, 0.15 * v, 0.3, 0, 1); this._chime(t + 0.07, n + 2, 0.07 * v, 0.25, 0.3, 1); }
+    // A needle: the edges sing, and one more note far above the others.
+    if (gate?.worth > 1) { this._chime(t + 0.15, n + 7, 0.1 * v, 0.5, 0, 2.2); this._air(t, { f: [3800, 6400, 2600], q: 9, gain: 0.5 * v, attack: 0.02, tau: 0.16, out: w }); }
+  }
+
+  // Through a window: the rush of air against its frame, on both sides at once. No chime, for nothing was won.
+  _on_pass(e, t) {
+    const v = this._room(0.35);
+    for (const side of [-1, 1]) this._air(t, { f: [340, 1000, 160], q: 0.8, gain: 0.7 * v, attack: 0.045, tau: 0.1, pan: [side * 0.3, side * 0.9] });
+    this._tone(t, { f0: 120, f1: 52, glide: 0.14, gain: 0.22 * v, tau: 0.07 });
+  }
+
+  // The fire surges after us: a roar that comes up from behind and rolls on.
+  _on_flare(e, t) {
+    const w = this.buses.fxWide;
+    this._dip(0.3, t + 0.3, 0.7);
+    this._hit('boom', t, 1, { rate: 0.42, out: w, tau: 1.1 });
+    this._tone(t, { f0: 38, f1: 66, glide: 1.4, gain: 0.8, attack: 0.9, tau: 0.7 });
+    this._air(t, { type: 'lowpass', f: [180, 2600, 160], q: 0.5, gain: 1.3, attack: 1, tau: 0.6, out: w });
   }
 
   _on_graze({ side }, t) {

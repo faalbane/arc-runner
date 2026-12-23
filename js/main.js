@@ -86,7 +86,8 @@ const dailyBest = () => { const d = store.get('daily', null); return d && d.day 
 function toTitle() {
   newDay(); state = 'title'; mode = 'endless';
   // The very first visit opens on the best view there is: the Breach, with the planet outside.
-  begin((Math.random() * 2 ** 32) >>> 0, dev?.sector ?? (store.get('runs', 0) ? [5, 4, 1, 0, 2][(Math.random() * 5) | 0] : 5), { immortal: true });
+  const n = dev?.sector ?? (store.get('runs', 0) ? [5, 4, 1, 0, 2][(Math.random() * 5) | 0] : 5);
+  begin((Math.random() * 2 ** 32) >>> 0, n, { immortal: true, lane: n === 5 ? -7 : 0 });      // its open side is on the left, so the demo flies there
   ui.title({ best: store.get('best', 0), day: dayNo, dailyBest: dailyBest(), challenge, fastest: store.get('escape', 0) }); ui.show('title'); audio.title(); titleCut = 0; input.enabled = false;
 }
 // From the title the run opens with the bomb. Trying again goes straight back to flying.
@@ -136,7 +137,7 @@ const hinted = {
   },
   update() {
     if (state !== 'play' || !sim.alive) return this.set(null);
-    const g = sim.nextGate, miss = g && (g.s - sim.ship.s) / sim.ship.speed < 3.4 ? Math.abs(rollDiff(sim.ship.rollTo, g.rot)) : 0, c = g ? Math.abs(Math.sin(g.rot)) : 0;
+    const g = sim.nextGate, miss = g?.worth && (g.s - sim.ship.s) / sim.ship.speed < 3.4 ? Math.abs(rollDiff(sim.ship.rollTo, g.rot)) : 0, c = g ? Math.abs(Math.sin(g.rot)) : 0;
     const need = miss < 0.4 ? null : c > 0.9 ? 'flip' : c < 0.1 && miss > 1.2 ? 'level' : 'roll';
     if (sim.time < 4.5 && this.runs < 3) this.set('steer');
     else if (!(this.done.boost > 1) && (sim.danger > 0.15 || (sim.time > 11 && sim.time < 17)) && sim.fuel > 0.3 && !sim.boosting) this.set('boost');
@@ -156,7 +157,8 @@ function handle(ev) {
 }
 function react(ev) {
   switch (ev.type) {
-    case 'thread': hinted.threaded(ev.gate); ui.toast(ev.perfect ? 'perfect' : 'thread', ev.perfect ? 'Perfect' : 'Threaded'); if (ev.perfect) flash(0.03, COOL); break;
+    case 'thread': hinted.threaded(ev.gate); { const needle = ev.gate.worth > 1; ui.toast(ev.perfect ? 'perfect' : needle ? 'needle' : 'thread', needle ? (ev.perfect ? 'Perfect needle' : 'Needle') : ev.perfect ? 'Perfect' : 'Threaded'); if (ev.perfect) flash(0.03, COOL); break; }
+    case 'flare': shake = Math.max(shake, 0.9); buzz([30, 60, 90]); break;
     case 'graze': ui.toast('graze', 'Close'); shake = Math.max(shake, 0.22); buzz(12); break;
     case 'shieldUp': ui.toast('shield', 'Shield armed'); break;
     case 'shieldBreak': ui.toast('break', 'Shield lost'); slowFor = 0.5; shake = 1.3; flash(0.5, COOL); buzz([40, 30, 60]); break;
@@ -211,12 +213,12 @@ function titleCamera(dt, s, z) {
 // The chase camera is wider than most slots. As it reaches a wall it ducks into the opening the ship just took.
 function threadCamera(camS, inset = 0.25) {
   const p = camera.position;
-  for (const { g } of world.gates) {
-    if (Math.abs(g.x - p.x) > 40) continue;                                // another lane's gate
-    if (g.kind !== 'slit' && inset > 0.3) continue;                        // the title looks in from the side: only walls matter there
+  for (const g of [sim.through, sim.nextGate]) {                           // a wall has several ways: only the one taken counts, and the one ahead
+    if (!g || Math.abs(g.x - p.x) > 40) continue;
+    const row = g.kind === 'gap'; if (row && inset > 0.3) continue;        // the title looks in from the side: only walls matter there
     const crack = g.from < g.s - 1; let k = 1 - smooth01((Math.max(g.from - camS, camS - g.s) - 3) / 24); if (k <= 0) continue;
     const c = Math.cos(g.rot), n = Math.sin(g.rot);
-    if (g.kind !== 'slit' && !crack) { k *= 1 - smooth01((Math.abs((cam.y - g.y) * c - (cam.x - g.x) * n) - g.halfGap) / 3); if (k <= 0) continue; }
+    if (row && !crack) { k *= 1 - smooth01((Math.abs((cam.y - g.y) * c - (cam.x - g.x) * n) - g.halfGap) / 3); if (k <= 0) continue; }
     const dx = p.x - g.x, dy = p.y - g.y, L = Math.max(0, Math.min(g.halfLen, 60) - 1), H = Math.max(0, g.halfGap - inset - (crack ? 0.55 : 0.35));
     const u = Math.max(-L, Math.min(L, dx * c + dy * n)), v = Math.max(-H, Math.min(H, -dx * n + dy * c));
     let mx = (g.x + u * c - v * n - p.x) * k, my = (g.y + u * n + v * c - p.y) * k; const m = Math.hypot(mx, my), lim = inset > 0.3 ? 9 : 2.6;
@@ -272,16 +274,16 @@ function frame(dt) {
   post.render(scene, camera);
 
   if (state === 'play') {
-    const g = sim.nextGate; hud.dist = sim.stats.dist; hud.speed = s.speed; hud.arc = sim.arc; hud.fuel = sim.fuel; hud.boosting = sim.boosting; hud.dry = sim.dry; hud.lead = sim.lead; hud.danger = sim.danger; hud.shield = sim.shield; hud.align = sim.align; hud.tilt = g ? rollDiff(s.roll, g.rot) : 0; hud.gateIn = g ? (g.s - s.s) / s.speed : null; hud.best = bestNow;
+    const g = sim.nextGate; hud.dist = sim.stats.dist; hud.speed = s.speed; hud.arc = sim.arc; hud.fuel = sim.fuel; hud.boosting = sim.boosting; hud.dry = sim.dry; hud.lead = sim.lead; hud.danger = sim.danger; hud.shield = sim.shield; hud.align = sim.align; hud.tilt = g?.worth ? rollDiff(s.roll, g.rot) : 0; hud.gateIn = g ? (g.s - s.s) / s.speed : null; hud.best = bestNow;
     ui.hud(hud); hinted.update(); if (sim.alive) hero();
     if (!sim.alive && overAt && clock > overAt) { overAt = 0; finish(); }
   }
-  au.speed01 = q; au.arc = sim.arc; au.shield = sim.shield; au.alive = sim.alive; au.align = sim.align; au.height = s.y; au.boost = s.boost; au.danger = sim.danger; au.turn = s.vx; au.roll = s.rollVel; audio.update(dt, au);
+  au.speed01 = q; au.arc = sim.arc; au.shield = sim.shield; au.alive = sim.alive; au.align = sim.nextGate?.worth ? sim.align : 0; au.height = s.y; au.boost = s.boost; au.danger = sim.danger; au.turn = s.vx; au.roll = s.rollVel; audio.update(dt, au);
 }
 const hud = {}, au = {};
 // Pictures for the share card. The best one is the ship lined up on a gate; without one, the instant before the crash.
 function hero() {
-  const g = sim.nextGate; if (!g || small || g.id === heroGate || clock - heroAt < 5) return;
+  const g = sim.nextGate; if (!g?.worth || small || g.id === heroGate || clock - heroAt < 5) return;
   const eta = (g.s - sim.ship.s) / sim.ship.speed; if (eta > 0.42 || eta < 0.2 || sim.align < 0.8) return;
   heroGate = g.id; heroAt = clock; grab();
 }

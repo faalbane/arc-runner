@@ -56,7 +56,7 @@ const MILES = {
 
 // lane 0: news, lane 1: threading, lane 2: near misses. One toast per lane, so they never overlap.
 const TOASTS = {
-  thread: { text: 'Threaded', lane: 1, ms: 760 }, perfect: { text: 'Perfect', lane: 1, ms: 950 },
+  thread: { text: 'Threaded', lane: 1, ms: 760 }, perfect: { text: 'Perfect', lane: 1, ms: 950 }, needle: { text: 'Needle', lane: 1, ms: 950 },
   graze: { text: 'Close', lane: 2, ms: 520 }, shield: { text: 'Shield armed', lane: 0, ms: 1500 },
   break: { text: 'Shield lost', lane: 0, ms: 1400 }, record: { text: 'New best', lane: 0, ms: 1900 },
 };

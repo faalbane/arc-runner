@@ -255,7 +255,7 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
 .lane2 { --at: 2px; font-size: 19px; font-weight: 500; }
 /* White words on their own patch of shade: an accent colour is also the colour of the fog behind it. */
 .toast::before { content: ''; position: absolute; z-index: -1; inset: -1.3em -2.4em; background: radial-gradient(closest-side, rgba(var(--dark), .66), rgba(var(--dark), .36) 50%, transparent); }
-.toast:is([data-kind=perfect], [data-kind=shield], [data-kind=record])::after { content: ''; position: absolute; left: 0; right: 0; bottom: -.36em; height: 2px; background: var(--accent); }
+.toast:is([data-kind=perfect], [data-kind=needle], [data-kind=shield], [data-kind=record])::after { content: ''; position: absolute; left: 0; right: 0; bottom: -.36em; height: 2px; background: var(--accent); }
 
 /* A distance to be proud of, under the instruments. */
 .mile { position: absolute; left: 50%; top: calc(var(--say-t) + 46px); transform: translateX(-50%); opacity: 0; text-align: center; white-space: nowrap; line-height: 1.1; text-shadow: 0 0 22px rgba(0, 0, 0, .6), 0 1px 3px rgba(0, 0, 0, .5); }

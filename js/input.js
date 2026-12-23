@@ -53,7 +53,7 @@ export function pointStick(camera, cx, cy, w, h, sim, st, dt, out) {
   st.depth = st.depth ? st.depth + (want - st.depth) * (1 - Math.exp(-dt * 12)) : want;
   const D = st.depth * v;
   let kx = (p.x + sx * (D + CAM_BACK) - ship.x) / D, ky = (p.y + sy * (D + CAM_BACK) - ship.y) / D;
-  if (far < 1.2) {
+  if (far < 1.2 && g.worth) {                               // a window is wide enough as it is
     const d = far * v + CAM_BACK, c = Math.cos(g.rot), s = Math.sin(g.rot), X = p.x + sx * d - g.x, Y = p.y + sy * d - g.y;
     const off = Y * c - X * s, q = off / POINT.reach;
     if (Math.abs(q) < 1 && Math.abs(X * c + Y * s) < g.halfLen + 1) { const k = POINT.pull * (1 - q * q) ** 2 * off / D; kx += k * s; ky -= k * c; }

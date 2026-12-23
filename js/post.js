@@ -56,7 +56,7 @@ export class Post {
         float amt = (speed*.050*smoothstep(.18, .95, d) + dead*.03*smoothstep(.18, .95, d) + boost*still*.085*smoothstep(.24, 1., d))*keep;   // boost smears the edges, never what is ahead
         float j = h(gl_FragCoord.xy + fract(time)*61.); vec3 col = vec3(0.);
         float ca = .0016 + .0035*speed + dead*.004 + boost*.0045;
-        float n = clamp(ceil(amt*d*res.y*.5), 1., 7. + 4.*boost);            // a sample per 2 px of blur: the still middle of the picture needs only one
+        float n = clamp(ceil(amt*d*res.y*.5 + h(gl_FragCoord.yx + 7.) - .5), 1., 7. + 4.*boost);            // a sample per 2 px of blur: the still middle of the picture needs only one. The step to the next number is scattered, or it shows as a ring
         for (float i = 0.; i < n; i++) {
           float q = (i + j)/n; vec2 p = c + v*(1. - amt*q);
           vec2 k = v*ca*min(d, 1.)*keep;
