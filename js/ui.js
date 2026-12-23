@@ -105,13 +105,13 @@ export class UI {
     this._focusScreen();
     if ($('picture').open) $('picture').close();
     if (name === 'play' && from !== 'pause') this._resetHud();
-    // A line that is being spoken when the scene ends is heard, and read, in flight.
-    if (name === 'title' || name === 'loading' || (name === 'play' && from !== 'intro' && from !== 'pause')) this.caption(null);
+    // A line that is being spoken when the scene ends is heard, and read, in flight. The result stands alone.
+    if (name === 'title' || name === 'loading' || name === 'over' || (name === 'play' && from !== 'intro' && from !== 'pause')) this.caption(null);
     if (name === 'pause') $('live').textContent = 'Paused';
     if (name === 'intro' || name === 'outro') $('live').textContent = 'Scene. Press any key to skip.';
     if (name === 'over') { if (this._fresh) this._playResult(); }     // over() may come before or after
     if (name !== 'over') cancelAnimationFrame(this._count);
-    if (name !== 'play' && name !== 'pause') { this.hint(null); this._cardAnim?.cancel(); }
+    if (name !== 'play' && name !== 'pause') { this.hint(null); this._cardAnim?.cancel(); this._mileAnim?.cancel(); }
   }
 
   progress(p) {
@@ -270,7 +270,7 @@ export class UI {
     const dx = this.reducedMotion ? 0 : 1;
     this._cardAnim?.cancel();
     // Every milestone lies on a gateway. A narrow screen has room for one of the two; the name also stands under the distance.
-    if (innerWidth < 560 && this._mileAnim?.playState === 'running') return;
+    if (innerWidth < 760 && this._mileAnim?.playState === 'running') return;
     this._cardAnim = $('card').animate([
       { opacity: 0, transform: `translateX(${-18 * dx}px)`, offset: 0, easing: 'cubic-bezier(.1,.7,.2,1)' },
       { opacity: 1, transform: 'translateX(0)', offset: 0.18 },
@@ -304,7 +304,8 @@ export class UI {
       { opacity: 1, transform: 'translateX(-50%) scale(1)', letterSpacing: '0em', offset: 0.8, easing: 'ease-in' },
       { opacity: 0, transform: 'translateX(-50%) scale(1)', letterSpacing: '0em', offset: 1 },
     ], { duration: 3000 });
-    if (k) $('way').animate([{ transform: 'scale(1.35, 2.6)' }, { transform: 'scale(1)' }], { duration: 1100, easing: 'cubic-bezier(.1,.7,.2,1)' });
+    if (innerWidth < 760) this._cardAnim?.cancel();
+    if (k) $('way').animate([{ boxShadow: '0 0 18px 4px rgba(255, 255, 255, .85)' }, { boxShadow: '0 0 0 0 rgba(255, 255, 255, 0)' }], { duration: 1100, easing: 'cubic-bezier(.1,.7,.2,1)' });
   }
 
   // 'steer' | 'boost' | 'flip' | 'roll' | 'level' | 'arc' show the words for the device in use. Any other text is shown as it is.
