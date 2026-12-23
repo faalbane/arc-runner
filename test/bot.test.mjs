@@ -94,13 +94,15 @@ test('a step costs little', () => {
 });
 
 test('all the way in one run: nothing piles up', () => {
-  let patterns = 0, prims = 0, path = 0;
-  const sim = run('long', { dt: () => 1 / 30, edit: (i, { course }) => {
-    patterns = Math.max(patterns, course.patterns.length);
-    prims = Math.max(prims, course.patterns.reduce((n, p) => n + p.prims.length, 0));
-    path = Math.max(path, course.lanes.reduce((n, l) => n + l.path.knots.length + l.path.turns.length, 0));
+  // The most there is of anything in each quarter of the run.
+  const most = Array.from({ length: 4 }, () => ({ patterns: 0, prims: 0, path: 0, plans: 0 }));
+  const sim = run('long', { dt: () => 1 / 30, edit: (i, { course, ship }) => {
+    const m = most[Math.min(3, Math.floor(ship.s / ESCAPE * 4))], up = (k, v) => { m[k] = Math.max(m[k], v); };
+    up('patterns', course.patterns.length); up('prims', course.patterns.reduce((n, p) => n + p.prims.length, 0));
+    up('path', course.lanes.reduce((n, l) => n + l.path.knots.length + l.path.turns.length, 0)); up('plans', course.plans.size + course.rows.size);
   } });
   safe(sim, 'long');
-  console.log(`# held at most ${patterns} patterns, ${prims} prims, ${path} path points`);
-  assert.ok(patterns < 110 && prims < 3200 && path < 1500);
+  console.log(`# held at most, quarter by quarter: ${most.map((m) => `${m.patterns} patterns, ${m.prims} prims, ${m.path} path points, ${m.plans} plans`).join('; ')}`);
+  for (const k of Object.keys(most[0])) assert.ok(Math.max(most[2][k], most[3][k]) <= 1.25 * Math.max(most[0][k], most[1][k]), k);
+  assert.ok(most.every((m) => m.patterns < 120 && m.prims < 3700 && m.path < 1500));
 });

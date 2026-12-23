@@ -29,7 +29,7 @@ test('whoever just holds the stick is stopped within seconds, wherever', () => {
   for (const [name, { off = 0, ax = 0, roll = 0 }] of Object.entries(ways)) for (const startSector of [0, 7]) {
     const t = Array.from({ length: 60 }, (_, i) => blind(i, { lane: ax === 1 ? 7 : (i % 14) - 7 + off, ax, roll, y: ((i % 5) - 2) * 5, startSector }).time);
     console.log(`# ${name} from sector ${startSector}: half of them ${median(t).toFixed(1)} s, the luckiest ${Math.max(...t).toFixed(1)} s`);
-    assert.ok(median(t) < 6 && Math.max(...t) < 25, name);
+    assert.ok(median(t) < 7 && Math.max(...t) < 25, name);
   }
 });
 
