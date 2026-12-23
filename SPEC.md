@@ -1,4 +1,4 @@
-# Arc Runner: design and module contracts
+# Arc Pilot: design and module contracts
 
 A browser flying game. You have just dropped a bomb into the reactor at the heart of the Arc, a derelict vessel so large that it
 curves away from you. The radio shouts "You have to get out now!", and you run for it in a small, wide, flat ship:

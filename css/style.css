@@ -1,4 +1,4 @@
-/* Arc Runner interface: text on glass. White words straight on the picture, one accent that follows the
+/* Arc Pilot interface: text on glass. White words straight on the picture, one accent that follows the
    sector, and one shape, the arc, for the wordmark, the gauges and the result. The fire has a colour of its own. */
 
 @font-face {
@@ -133,7 +133,7 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
 .brand { margin-bottom: clamp(18px, 3.4vh, 38px); line-height: 0; }
 .story { margin-bottom: clamp(24px, 4.6vh, 50px); font-size: clamp(20px, 1.75vw, 28px); line-height: 1.3; text-wrap: balance; text-shadow: 0 0 16px rgba(0, 0, 0, .55), 0 1px 2px rgba(0, 0, 0, .4); }
 .wm { overflow: visible; }
-.wm-wide { width: min(100%, 1080px, 60vw); }
+.wm-wide { width: min(100%, 900px, 50vw); }
 .wm-tall { display: none; }
 .sweep { fill: none; stroke-dasharray: 1.001; stroke-dashoffset: calc(1 - var(--p, 0)); transition: stroke-dashoffset .5s cubic-bezier(.2, .6, .2, 1); }
 .stop { stop-color: var(--accent); }
@@ -450,7 +450,7 @@ dialog img { display: block; width: 100%; height: auto; -webkit-user-select: aut
   [data-screen=over] .shade::before { background: linear-gradient(to top, rgba(var(--dark), .94), rgba(var(--dark), .6)); }
 
   .wm-wide { display: none; }
-  .wm-tall { display: inline; width: 100%; max-width: 400px; }
+  .wm-tall { display: inline; width: 78%; max-width: 330px; }
   .btn { padding: 0 16px; }
   #s-front .btn { flex: 1 1 100%; }
   .story { font-size: min(20px, 5.1vw); }
@@ -508,6 +508,7 @@ dialog img { display: block; width: 100%; height: auto; -webkit-user-select: aut
 @media (orientation: portrait) { :root { --card-b: calc(var(--vh) * .52); } }
 @media (max-width: 560px) and (max-height: 720px) and (orientation: portrait) { :root { --dist: 50px; --card-b: 53vh; } }
 @media (max-width: 560px) and (orientation: portrait) { .score.long { font-size: calc(var(--score) * .79); } .score.longest { font-size: calc(var(--score) * .67); } }
+@media (max-width: 560px) and (max-height: 600px) and (orientation: portrait) { .wm-tall { max-width: 225px; } }
 @media (max-width: 370px) { :root { --dist: 46px; } #touch { --k: .87px; } [data-sound=on] .top-right span { font-size: 0; } #track-end.on-line { display: none; } }
 
 /* ---- phones held sideways ---- */
@@ -519,7 +520,7 @@ dialog img { display: block; width: 100%; height: auto; -webkit-user-select: aut
 
   .btn { min-height: 50px; padding: 0 20px; font-size: 17px; }
   .quiet { font-size: 16px; }
-  .wm-wide { width: 56vw; }
+  .wm-wide { width: 46vw; }
   .foot { flex-wrap: nowrap; gap: 16px; margin-top: 10px; }
   .legend { gap: 2px 14px; font-stretch: 95%; }
   .links { gap: 18px; }

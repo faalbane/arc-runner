@@ -24,7 +24,7 @@ export function readCounter({ body, assets }) {
 }
 
 // The text of the release, the latest day on top, and that text with one more day.
-export const counterText = (days) => `Arc Runner counts its players here, and learns nothing about them: when somebody plays for the first time on a day, the game asks for one of the files below, and GitHub counts how often each was asked for. As a picture: ${LINKS.site}stats.html
+export const counterText = (days) => `Arc Pilot counts its players here, and learns nothing about them: when somebody plays for the first time on a day, the game asks for one of the files below, and GitHub counts how often each was asked for. As a picture: ${LINKS.site}stats.html
 
 | Day | ${NAMES.join(' | ')} |
 |---|---|---|---|---|

@@ -1,1 +1,1 @@
-{"type":"module","private":true,"name":"arc-runner","scripts":{"test":"node --test test/*.test.mjs","stamp":"node tools/stamp.mjs"}}
+{"type":"module","private":true,"name":"arc-pilot","scripts":{"test":"node --test test/*.test.mjs","stamp":"node tools/stamp.mjs"}}

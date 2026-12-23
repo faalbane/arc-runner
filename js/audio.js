@@ -1,4 +1,4 @@
-// All sound for Arc Runner. The score, the engine, the fire and the effects are synthesised with Web Audio;
+// All sound for Arc Pilot. The score, the engine, the fire and the effects are synthesised with Web Audio;
 // only the voice on the radio is recorded (radio.js, voice/).
 // Signal flow: instruments -> buses -> music filters -> glue compressor -> limiter -> ceiling -> speakers.
 // The radio joins at the limiter, and everything else steps back while it speaks.

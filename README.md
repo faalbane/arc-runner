@@ -1,11 +1,11 @@
-# Arc Runner
+# Arc Pilot
 
-![The ship banking past a planet, seen through the broken hull of the Arc](og.jpg)
+![The ship banking past a planet, seen through the broken hull of the Arc](arc-pilot.jpg)
 
 You have just dropped a bomb into the reactor at the heart of the Arc, a derelict vessel the size of a world.
 Now get out: 100,000 metres to open space, with the fire right behind you.
 
-**Play:** https://faalbane.github.io/arc-runner/
+**Play:** https://faalbane.github.io/arc-runner/ (the game was called Arc Runner for its first day, and the address still is)
 
 | | Keyboard and mouse | Touch | Gamepad |
 |---|---|---|---|

@@ -44,13 +44,13 @@ export function shareText(r) {
   const mine = Math.floor(r.dist), d = `${metres(mine)} m`, end = ending(r, 'me'), rival = r.challenge?.dist, theirs = r.challenge?.time;
   if (r.escaped) {
     const t = clock(r.time);
-    if (r.mode === 'daily') return `Arc Runner daily #${dailyNumber(r.day)}: out of the exploding Arc in ${t}. Everyone gets the same course today:`;
+    if (r.mode === 'daily') return `Arc Pilot daily #${dailyNumber(r.day)}: out of the exploding Arc in ${t}. Everyone gets the same course today:`;
     if (theirs && r.time < theirs) return `You got out of the Arc in ${clock(theirs)}. I did it in ${t} on the same course. Your turn again:`;
     if (theirs) return `${clock(theirs)} to beat, and I got out of the exploding Arc in ${t}. Same course, see if you can do better:`;
     if (rival) return `You got ${metres(rival)} m. I made it all the way out of the Arc in ${t}. Same course, your turn again:`;
     return `${r.quicker && !r.firstOut ? 'My fastest way out yet' : 'I got out of the exploding Arc'}: ${metres(ESCAPE)} m in ${t}, with the fire behind me. Same course, your turn:`;
   }
-  if (r.mode === 'daily') return `Arc Runner daily #${dailyNumber(r.day)}: ${d} of ${metres(ESCAPE)}, then ${end}. Everyone gets the same course today:`;
+  if (r.mode === 'daily') return `Arc Pilot daily #${dailyNumber(r.day)}: ${d} of ${metres(ESCAPE)}, then ${end}. Everyone gets the same course today:`;
   if (rival && mine > rival) return `You got ${metres(rival)} m. I got ${d} on the same course before ${end}. Your turn again:`;
   if (rival && mine === rival) return `${d} each, stopped on the same metre. Same course, break the tie:`;
   if (theirs) return `You got out of the Arc in ${clock(theirs)}. I got ${d} before ${end}. Same course, see if you can do better:`;
@@ -71,15 +71,15 @@ export const isCard = (c) => cards.has(c);
 
 // The wordmark lives in index.html, so there is one drawing of it.
 function drawWordmark(ctx, x, y, width, accent) {
-  const arc = document.getElementById('wm-arc'), run = document.getElementById('wm-runner');
-  if (!arc || !run) return;
-  const k = width / 1324, c = document.createElement('canvas');
+  const arc = document.getElementById('wm-arc'), name = document.getElementById('wm-pilot');
+  if (!arc || !name) return;
+  const k = width / 1028, c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
   g.translate(x, y); g.scale(k, k);
   g.fillStyle = '#fff';
   g.fill(new Path2D(arc.getAttribute('d')));
-  g.translate(493.4, 0); g.fill(new Path2D(run.getAttribute('d'))); g.translate(-493.4, 0);
+  g.translate(493.4, 0); g.fill(new Path2D(name.getAttribute('d'))); g.translate(-493.4, 0);
   const sweep = new Path2D('M-60-26.4A4530 4530 0 0 0 2600-846.4');
   g.globalCompositeOperation = 'destination-out'; g.lineWidth = 15; g.stroke(sweep);
   g.globalCompositeOperation = 'source-over'; g.lineWidth = 6.5;
@@ -120,7 +120,7 @@ export async function makeCard(frame, r) {
   shadeRect(ctx, ctx.createLinearGradient(0, 0, 0, H * 0.3), [[0, 0.5], [1, 0]]);
   shadeRect(ctx, ctx.createRadialGradient(W / 2, H * 0.45, H * 0.5, W / 2, H * 0.45, W * 0.72), [[0, 0], [1, 0.5]]);
 
-  drawWordmark(ctx, M, M + 28, 372, accent);
+  drawWordmark(ctx, M, M + 28, 306, accent);
 
   ctx.textBaseline = 'alphabetic';
   const say = (text, x, y, f, color = '#fff') => { ctx.font = f; ctx.fillStyle = color; ctx.fillText(text, x, y); return x + ctx.measureText(text).width; };

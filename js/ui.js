@@ -369,7 +369,7 @@ export class UI {
     const card = isCard(source) ? source : await makeCard(source, this.result);
     const blob = await new Promise((done) => card.toBlob(done, 'image/png'));
     if (this.screen !== 'over') return;                    // already flying again
-    const name = `arc-runner-${Math.floor(this.result.dist)}m.png`;
+    const name = `arc-pilot-${Math.floor(this.result.dist)}m.png`;
     if (this.device === 'touch' && navigator.canShare) {
       const file = new File([blob], name, { type: 'image/png' });
       try {

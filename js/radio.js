@@ -15,7 +15,7 @@ export const RADIO = {
   km90: { file: 'km90.mp3', text: 'Ten thousand to go. I can see daylight.', sec: 3.18 },
   exit: { file: 'exit.mp3', text: 'There’s the way out! Punch it!', sec: 2.42 },
   clear: { file: 'clear.mp3', text: 'You’re clear! … You made it.', sec: 3.01 },
-  lost1: { file: 'lost1.mp3', text: 'Runner? … Runner, come in.', sec: 2.85 },
+  lost1: { file: 'lost1.mp3', text: 'Pilot? … Pilot, come in.', sec: 2.68 },
   lost2: { file: 'lost2.mp3', text: 'We’ve lost them.', sec: 1.45 },
   lost3: { file: 'lost3.mp3', text: 'Signal lost.', sec: 1.45 },
   again: { file: 'again.mp3', text: 'Get out of there. Go!', sec: 1.81 },
