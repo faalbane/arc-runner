@@ -46,7 +46,7 @@ export const BOOST = { gain: 0.5, up: 0.16, down: 0.4, burn: 1 / 3, regen: 1 / 1
 // Now and then it flares up towards the end of a sector: for `last` seconds it comes on until it is only to[0] metres
 // back, to[1] late in the run, and for as long again it falls back by `ebb` m/s. The open gateway that follows is the
 // place to boost away from it.
-export const BLAST = { lead: 600, most: 600, close: [4, 34], near: 460, flare: { chance: 0.36, before: [2.8, 6], last: 2.5, pull: 1.4, ebb: 45, to: [300, 200] } };
+export const BLAST = { lead: 600, most: 600, close: [4, 34], near: 460, flare: { chance: 0.36, before: [3.2, 6.5], last: 3, pull: 1.1, ebb: 45, to: [290, 190] } };
 
 export const SECTOR_LEN = 4000;                  // twenty-five of them to the way out
 export const REBASE = 4096;   // render-space origin shift; every repeating length must divide this
