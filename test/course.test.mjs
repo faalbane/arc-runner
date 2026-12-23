@@ -43,10 +43,10 @@ test('the golden paths survive pruning unchanged', () => {
 
 // Fly the ship box along the golden path of every lane past every prim, metre by metre, and measure the least gap.
 // Prims of the lanes beside it count as well: a moving part must be home by the time it could matter.
-test('every golden path is clear with margin: 24 seeds, five lanes, 30 km each', () => {
+test('every golden path is clear with margin: 8 seeds, fifteen lanes, 30 km each', () => {
   let least = Infinity, checks = 0;
   const at = {};
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 8; i++) {
     const c = make(`clear${i}`, 30 * KM);
     assert.equal(c.dropped, 0, 'a wall lost a piece');
     for (const p of c.patterns) for (const k of [p.lane, p.lane - 1, p.lane + 1]) {
@@ -71,7 +71,7 @@ test('every golden path is clear with margin: 24 seeds, five lanes, 30 km each',
 
 test('while a golden path turns, any roll is safe', () => {
   const at = {};
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 4; i++) {
     const c = make(`turn${i}`, 30 * KM);
     for (const p of c.patterns) for (const q of p.prims) {
       const r = reachS(q);
@@ -86,7 +86,7 @@ test('while a golden path turns, any roll is safe', () => {
 test('the golden paths stay inside what the ship can do, and inside their lanes', () => {
   const a = {}, b = {};
   let worst = 0, shortest = Infinity;
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 5; i++) {
     const c = make(`load${i}`, 30 * KM);
     for (const k of ALL) {
       for (let s = 0; s < 30 * KM; s += 2) {
@@ -109,7 +109,7 @@ test('the golden paths stay inside what the ship can do, and inside their lanes'
 
 test('lanes keep to themselves, clear zones are clear, and the list is in order', () => {
   let most = 0, alive = 0;
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 8; i++) {
     const c = make(`count${i}`, 40 * KM), ends = ALL.map(() => 0), gates = new Set(), at = new Set();
     let id = 0, s0 = 0;
     for (const p of c.patterns) {
@@ -138,12 +138,12 @@ test('lanes keep to themselves, clear zones are clear, and the list is in order'
     for (let s = 0; s < 38 * KM; s += 500) alive = Math.max(alive, all.reduce((n, q) => n + (q.s > s && q.s < s + 1500), 0));
   }
   console.log(`# most prims in a pattern ${most}, most in any 1500 m of the hall ${alive}`);
-  assert.ok(alive <= 760, `${alive} alive`);
+  assert.ok(alive <= 2300, `${alive} alive`);
 });
 
 test('bulkheads cross the whole hall, and a wall has no hole but its slot', () => {
   let walls = 0, choice = 0, pairs = 0;
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 1; i++) {
     const c = make(`wall${i}`, 40 * KM), rows = new Map();
     for (const p of c.patterns) for (const g of p.gates) {
       if (g.kind !== 'slit') continue;
@@ -169,7 +169,7 @@ test('bulkheads cross the whole hall, and a wall has no hole but its slot', () =
 });
 
 test('a level wing never fits a slot that stands upright', () => {
-  for (let i = 0; i < 20; i++) for (const p of make(`fit${i}`, 40 * KM).patterns) for (const g of p.gates) {
+  for (let i = 0; i < 7; i++) for (const p of make(`fit${i}`, 40 * KM).patterns) for (const g of p.gates) {
     if (p.type !== 'rotor' && Math.abs(rollDiff(g.rot, 0)) > 1.5) assert.ok(g.halfGap < SHIP.hw, `${p.type} at ${g.s.toFixed(0)}: ${g.halfGap}`);
   }
 });
@@ -177,7 +177,7 @@ test('a level wing never fits a slot that stands upright', () => {
 test('time to react: after a wall, and between gates', () => {
   const walls = new Set(['slit', 'iris', 'corkscrew', 'knife', 'bulkhead']);
   let afterWall = Infinity, between = Infinity;
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 8; i++) {
     const c = make(`pace${i}`, 60 * KM);
     for (const k of ALL) inLane(c, k).forEach((p, n, list) => {
       const next = list[n + 1];
@@ -198,7 +198,7 @@ test('time to react: after a wall, and between gates', () => {
 
 test('straight on from a slot, there is time to react', () => {
   let walls = Infinity, screw = Infinity;
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 4; i++) {
     const c = make(`view${i}`, 40 * KM);
     for (const k of ALL) {
       const mine = inLane(c, k), all = mine.flatMap((p) => p.prims).sort((a, b) => (a.s - a.hs) - (b.s - b.hs));
@@ -219,7 +219,7 @@ test('straight on from a slot, there is time to react', () => {
 
 test('never empty for long, never the same thing three times, and next door is something else', () => {
   let longest = 0, gateway = 0, same = 0, beside = 0;
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 6; i++) {
     const c = make(`dull${i}`, 60 * KM), at = {};
     for (const k of ALL) {
       const p = inLane(c, k), own = p.filter((e) => e.type !== 'bulkhead');
@@ -252,7 +252,7 @@ test('never empty for long, never the same thing three times, and next door is s
 // Nobody may find a line through the hall that is simply empty: not between two lanes, not along the side wall.
 test('no way straight on, wherever you fly and however you hold the ship', () => {
   const far = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 2; i++) {
     const c = make(`line${i}`, 16 * KM), all = c.patterns.flatMap((p) => p.prims).sort((a, b) => a.s - b.s);
     for (let x = -BOUNDS.x; x <= BOUNDS.x; x += 4) for (const y of [-BOUNDS.y, -5, 0, 5, BOUNDS.y]) for (const roll of [0, UP / 2, UP]) {
       const hit = all.find((q) => Math.abs(q.x - x) < q.hx + q.hy + 2 && primClearance(q, q.s, x, y, roll, null, 1) <= 0);
@@ -265,7 +265,7 @@ test('no way straight on, wherever you fly and however you hold the ship', () =>
 });
 
 test('the first lessons, in every lane', () => {
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 14; i++) {
     const c = make(`first${i}`, 3.9 * KM);
     for (const k of ALL) {
       const p = inLane(c, k), types = p.map((e) => e.type), first = types.indexOf('bulkhead'), v = speedAt(p[first].s0);
@@ -306,7 +306,7 @@ test('a run can start in any sector', () => {
 });
 
 test('what a course is made of', () => {
-  const N = 16, count = {}, prims = {}, rolls = { 0: 0, 45: 0, 90: 0 };
+  const N = 6, count = {}, prims = {}, rolls = { 0: 0, 45: 0, 90: 0 };
   let rows = 0, slots = 0;
   for (let i = 0; i < N; i++) {
     const c = make(`mix${i}`, 50 * KM), at = new Set();

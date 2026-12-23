@@ -314,7 +314,7 @@ class Builder {
     const { cx, k } = this.lane;
     for (const p of this.prims) { p.x += cx; if (p.motion?.type === 'spin') p.motion.cx += cx; }
     for (const g of this.gates) g.x += cx;
-    for (const c of this.cells) { c.x += cx; c.s += (k + LANES) * 0.01; }      // no two pickups at the same distance
+    for (const c of this.cells) { c.x += cx; c.s += (k + LANES) * 0.003; }     // no two pickups at the same distance
     return { s0: this.s0, s1, prims: this.prims, gates: this.gates, cells: this.cells };
   }
 }
@@ -847,7 +847,7 @@ export const PATTERN_TYPES = [...Object.keys(PATTERNS), 'bulkhead'];
 
 // The first minute teaches, in every lane: dodge, weave, then a slot you can take level, then one you cannot,
 // then a first taste of the light. Lanes start with different things, so that the choice shows at once.
-const LESSONS = [['blocks', 'pillars', 'lasers'], ['pillars', 'blocks', 'beams'], ['lasers', 'beams', 'blocks']];   // by distance from the middle lane
+const LESSONS = [['blocks', 'pillars', 'lasers'], ['pillars', 'blocks', 'beams'], ['lasers', 'beams', 'blocks']];   // by distance from the middle lane, over and over
 
 // -------------------------------------------------------------------------------------------- course
 
@@ -958,7 +958,7 @@ export class Course {
     const lesson = this.start === 0 && n === 0;
     const room = (hi - Math.max(lo, s0 + (lane.blocked ? 1.3 : 1.15) * v)) / v;      // seconds of space for obstacles
     let type;
-    if (lesson) type = LESSONS[Math.abs(lane.k)][lane.count - (bulk ? 0 : 2)] ?? null, type = room < 2.6 ? null : type;
+    if (lesson) type = LESSONS[Math.abs(lane.k) % 3][lane.count - (bulk ? 0 : 2)] ?? null, type = room < 2.6 ? null : type;
     else type = this.choose(rng, lane, n, def, lap, room);
     if (type === null && !bulk) { lane.end = n >= LAST ? Infinity : base + SECTOR_LEN; lane.blocked = false; return; }
     type ??= 'bulkhead';

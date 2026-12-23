@@ -13,10 +13,12 @@ export const SHIP = { hw: 1.25, hh: 0.22, hl: 1.45 };
 
 // The Arc is a hall far wider than it is high. It is filled lane by lane: LANES to each side of the middle one,
 // every lane with its own obstacles and its own way through. Lanes are not walls: fly from one to the next at will.
-export const LANE = 72, LANES = 2;
+export const LANE = 72, LANES = 7;
+// The hall is three bays wide, five lanes each, centred on x = -BAY, 0, BAY. Arcades of giant columns part them.
+export const BAY = 5 * LANE;
 // How far the ship may travel from the centre line. Beyond it stand the side walls, their inner face at WALL_X.
-export const BOUNDS = { x: 180, y: 14 };
-export const WALL_X = 184;
+export const BOUNDS = { x: 541, y: 14 };
+export const WALL_X = 544;
 
 // The way out. Reach it and you have escaped.
 export const ESCAPE = 100000;

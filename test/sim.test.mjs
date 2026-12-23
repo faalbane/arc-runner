@@ -17,8 +17,10 @@ function arena({ prims = [], gates = [], cells = [], s = 1000, ...o } = {}) {
   const full = (p) => ({ hs: 1, hx: 1, hy: 1, rot: 0, kind: 'box', look: 'panel', shape: 'box', tint: 0, motion: null, gate: false, grazed: false, ...p });
   sim.course.extend = () => {}; sim.course.prune = () => {};
   sim.course.patterns.length = 0;
-  sim.course.patterns.push({ id: 0, lane: 0, type: 'test', s0: 0, s1: 1e9, sector: 0, prims: prims.map(full), cells,
-    gates: gates.map((g, id) => ({ id, lane: 0, from: g.s, kind: 'slit', halfLen: 6, halfGap: 1, rot: 0, x: 0, y: 0, ...g })) });
+  const holes = gates.map((g, id) => ({ id, lane: 0, from: g.s, kind: 'slit', halfLen: 6, halfGap: 1, rot: 0, x: 0, y: 0, ...g }));
+  for (const lane of new Set([0, ...holes.map((g) => g.lane)])) {
+    sim.course.patterns.push({ id: lane, lane, type: 'test', s0: 0, s1: 1e9, sector: 0, prims: lane ? [] : prims.map(full), cells: lane ? [] : cells, gates: holes.filter((g) => g.lane === lane) });
+  }
   sim.ship.s = s; sim.ship.speed = speedAt(s); sim.sector = sim.course.sectorAt(s);
   return sim;
 }
@@ -102,7 +104,7 @@ test('steering is quick, heavy and calm', () => {
 });
 
 test('floor and ceiling are soft but firm, the side walls hard: the ship slides along and comes away freely', () => {
-  for (const side of [-1, 1]) for (const o of [{ mode: 'stick', ax: side, ay: side }, { px: side * 500, py: side * 500 }]) {
+  for (const side of [-1, 1]) for (const o of [{ mode: 'stick', ax: side, ay: side }, { px: side * 900, py: side * 900 }]) {
     const sim = arena();
     sim.ship.x = side * (BOUNDS.x - 40);
     let mx = 0, my = 0, after = 0;

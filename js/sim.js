@@ -18,6 +18,7 @@ const num = (v, d) => (Number.isFinite(v) ? v : d);
 const NO_INPUT = { mode: 'stick', px: 0, py: 0, ax: 0, ay: 0, rollHold: 0, tapL: false, tapR: false, flip: false, boost: false };
 const MILES = [10000, 25000, 50000, 75000, 90000, 98800];
 const CATCH = { early: 0.95, late: 0.5, reach: 2.2, pull: 16, roll: 0.42 };       // aim assist, see guide()
+const NEAR = LANE / 2 + WHOOSH.near + 2;   // a lane keeps to itself: whoever is further from its middle meets nothing of it
 const ASIDE = 30;                       // metres to either side in which a gate of another lane still counts
 const DEARER = 0.5;                     // each shield takes this much more charge than the one before
 const GRACE = { out: 0.3, look: 0.6, most: 2.6 };   // seconds, see immunity()
@@ -52,7 +53,7 @@ export class Sim {
     this.time += dt;
     if (!this.alive) { this.drift(dt); return; }
 
-    course.extend(ship.s + VIEW_AHEAD + 300, 2);       // a little per step, far ahead: no hitch
+    course.extend(ship.s + VIEW_AHEAD + 300, 1);       // one pattern of one lane per step, far ahead: no hitch
     course.prune(ship.s - VIEW_BEHIND - 40);
     input = this.tidy(input);
     this.taps(input);
@@ -222,7 +223,8 @@ export class Sim {
   gather(s0, s1) {
     const near = this.near; near.length = 0;
     for (const p of this.course.patterns) {
-      if (p.s1 + SHIP.hl < s0 || p.s0 - SHIP.hl > s1) continue;
+      if (p.s0 - SHIP.hl > s1) break;
+      if (p.s1 + SHIP.hl < s0 || Math.abs(p.lane * LANE - this.ship.x) > NEAR) continue;
       for (const q of p.prims) { const r = reachS(q); if (q.s + r >= s0 && q.s - r <= s1) near.push(q); }
     }
   }
@@ -284,7 +286,7 @@ export class Sim {
     const { ship, stats } = this;
     for (const p of this.course.patterns) {
       if (p.s0 > s1) break;
-      if (p.s1 < s0) continue;
+      if (p.s1 < s0 || Math.abs(p.lane * LANE - ship.x) > NEAR) continue;
       for (const g of p.gates) {
         if (g.s <= s0 || g.s > s1) continue;
         const fit = this.fit(g);
@@ -390,6 +392,7 @@ export class Sim {
     let best = null, off = 0;
     for (const p of this.course.patterns) {
       if (best !== null && p.s0 > best.s) break;
+      if (Math.abs(p.lane * LANE - ship.x) > LANE / 2 + ASIDE) continue;
       for (const g of p.gates) {
         if (g.s <= ship.s || (best !== null && g.s > best.s + 0.01)) continue;
         const dx = ship.x - g.x, dy = ship.y - g.y;
