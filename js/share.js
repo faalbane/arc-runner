@@ -1,36 +1,62 @@
-// Challenge links, post text and the picture card. No tracking: a link holds a seed and a distance, nothing else.
-import { LINKS } from './config.js';
+// Challenge links, post text and the picture card. No tracking: a link holds a seed, a distance and maybe a time, nothing else.
+import { LINKS, ESCAPE } from './config.js';
 import { DAILY_EPOCH } from './rng.js';
-import { SECTORS } from './sectors.js';
+import { SECTORS, LAST, sectorInfo } from './sectors.js';
 
 export const metres = (n) => Math.max(0, Math.floor(n || 0)).toLocaleString('en-US');
 export const kmh = (ms) => Math.round((ms || 0) * 3.6);
+// 527.34 -> '8:47.3'. Cut, not rounded: a clock never shows time that has not passed.
+export const clock = (sec) => { const t = Math.floor(Math.max(0, sec || 0) * 10 + 1e-6); return `${Math.floor(t / 600)}:${String(Math.floor(t / 10) % 60).padStart(2, '0')}.${t % 10}`; };
 // Accepts the day index from dailySeed(), or a number that is already "Daily #n".
 export const dailyNumber = (day) => Math.max(1, day >= DAILY_EPOCH ? day - DAILY_EPOCH + 1 : day || 1);
+const OUT = sectorInfo(LAST);
 // 'The Foundry III' -> its palette entry
-export const sectorByTitle = (title = '') => SECTORS.find((d) => title.startsWith(d.name)) || SECTORS[0];
+export const sectorByTitle = (title = '') => (title === OUT.title ? OUT.def : SECTORS.find((d) => title.startsWith(d.name)) || SECTORS[0]);
+const place = (title = '') => (title === OUT.title ? 'on the way out' : `in ${title || SECTORS[0].name}`);
 
-export function shareUrl(r) {
-  return `${LINKS.site}?c=${(r.seed >>> 0).toString(36)}.${Math.floor(r.dist)}`;
+// What ended a run, for the result screen ('you') and for posts ('me'). `look` is the look of the prim that was hit.
+const HIT = {
+  you: { laser: 'A laser cut you down', blade: 'A blade caught you', rock: 'You hit a rock', beam: 'You hit a girder', column: 'You hit a pillar', none: 'You crashed' },
+  me: { laser: 'a laser cut me down', blade: 'a blade caught me', rock: 'I hit a rock', beam: 'I hit a girder', column: 'I hit a pillar', none: 'I crashed' },
+};
+export function ending(r, who = 'you') {
+  const me = who === 'me';
+  if (r.escaped) return me ? 'I got out of the Arc' : 'You escaped the Arc';
+  if (r.fire) return `${me ? 'the' : 'The'} fire caught ${who} ${place(r.sectorTitle)}`;
+  return `${HIT[who][r.look || 'none'] || (me ? 'I hit a wall' : 'You hit a wall')} ${place(r.sectorTitle)}`;
 }
 
-// '?c=1z141z3.8214' -> { seed, dist }, or null for anything that is not a real link.
+// '?c=seed.distance', and for an escape '.tenths of a second' after it.
+export function shareUrl(r) {
+  return `${LINKS.site}?c=${(r.seed >>> 0).toString(36)}.${Math.floor(r.dist)}${r.escaped ? '.' + Math.floor(r.time * 10) : ''}`;
+}
+
+// '?c=1z141z3.8214' -> { seed, dist }, with `time` in seconds when they got out, or null for anything that is not a real link.
 export function parseChallenge(search = '') {
-  const m = /^([0-9a-z]{1,7})\.(\d{1,7})$/.exec(new URLSearchParams(search).get('c') || '');
+  const m = /^([0-9a-z]{1,7})\.(\d{1,7})(?:\.(\d{1,6}))?$/.exec(new URLSearchParams(search).get('c') || '');
   if (!m) return null;
-  const seed = parseInt(m[1], 36), dist = +m[2];
-  return seed <= 0xffffffff && dist > 0 ? { seed, dist } : null;
+  const seed = parseInt(m[1], 36), dist = +m[2], time = dist >= ESCAPE ? +(m[3] || 0) / 10 : 0;
+  return seed <= 0xffffffff && dist > 0 ? { seed, dist, ...(time > 0 && { time }) } : null;
 }
 
 // The link goes last, so every line ends by handing over the course.
 export function shareText(r) {
-  const d = `${metres(r.dist)} m`, at = r.sectorTitle || 'The Intake', rival = r.challenge?.dist;
-  if (r.mode === 'daily') return `Arc Runner daily #${dailyNumber(r.day)}: ${d}, out in ${at}. Everyone gets the same course today:`;
-  if (rival && r.dist > rival) return `You set ${metres(rival)} m. I flew ${d} on the same course and went down in ${at}. Your turn again:`;
-  if (rival && Math.floor(r.dist) === rival) return `${d} each: ${at} stopped us both on the same metre. Same course, break the tie:`;
-  if (rival) return `${metres(rival)} m to beat and I got ${d} before ${at} got me. Same course, see if you can do better:`;
-  if (r.isBest) return `My best run yet: ${d} into the Arc, then a wall in ${at}. Same course, your turn:`;
-  return `I flew ${d} into the Arc and hit a wall in ${at}. Same course, your turn:`;
+  const mine = Math.floor(r.dist), d = `${metres(mine)} m`, end = ending(r, 'me'), rival = r.challenge?.dist, theirs = r.challenge?.time;
+  if (r.escaped) {
+    const t = clock(r.time);
+    if (r.mode === 'daily') return `Arc Runner daily #${dailyNumber(r.day)}: out of the exploding Arc in ${t}. Everyone gets the same course today:`;
+    if (theirs && r.time < theirs) return `You got out of the Arc in ${clock(theirs)}. I did it in ${t} on the same course. Your turn again:`;
+    if (theirs) return `${clock(theirs)} to beat, and I got out of the exploding Arc in ${t}. Same course, see if you can do better:`;
+    if (rival) return `You got ${metres(rival)} m. I made it all the way out of the Arc in ${t}. Same course, your turn again:`;
+    return `${r.quicker && !r.firstOut ? 'My fastest way out yet' : 'I got out of the exploding Arc'}: ${metres(ESCAPE)} m in ${t}, with the fire behind me. Same course, your turn:`;
+  }
+  if (r.mode === 'daily') return `Arc Runner daily #${dailyNumber(r.day)}: ${d} of ${metres(ESCAPE)}, then ${end}. Everyone gets the same course today:`;
+  if (rival && mine > rival) return `You got ${metres(rival)} m. I got ${d} on the same course before ${end}. Your turn again:`;
+  if (rival && mine === rival) return `${d} each, stopped on the same metre. Same course, break the tie:`;
+  if (theirs) return `You got out of the Arc in ${clock(theirs)}. I got ${d} before ${end}. Same course, see if you can do better:`;
+  if (rival) return `${metres(rival)} m to beat, and I got ${d} before ${end}. Same course, see if you can do better:`;
+  if (r.isBest) return `My best run yet: ${d} through the exploding Arc before ${end}. Same course, your turn:`;
+  return `I got ${d} through the exploding Arc before ${end}. Same course, your turn:`;
 }
 
 export function xIntent(r) {
@@ -105,23 +131,25 @@ export async function makeCard(frame, r) {
   ctx.strokeStyle = trail; ctx.lineWidth = 3;
   ctx.stroke(new Path2D(`M0 ${H - 98}A10320 10320 0 0 0 ${W} ${H - 168}`));
 
-  // Distance: as large as fits, up to the size of a title.
-  const num = metres(r.dist);
+  // The number: distance, or the time of an escape. As large as fits, up to the size of a title.
+  const num = r.escaped ? clock(r.time) : metres(r.dist);
   let px = 208;
   ctx.font = font(300, 'expanded', px);
   px = Math.min(px, px * (W - 2 * M - 110) / ctx.measureText(num).width);
   const base = H - 146;
   const end = say(num, M - px * 0.045, base, font(300, 'expanded', px));
-  say('m', end + px * 0.09, base, font(300, 'expanded', px * 0.4), 'rgba(255,255,255,.72)');
+  if (!r.escaped) say('m', end + px * 0.09, base, font(300, 'expanded', px * 0.4), 'rgba(255,255,255,.72)');
 
   const top = base - px * 0.72 - 32;
   let x = M;
   if (r.mode === 'daily') x = say(`Daily run #${dailyNumber(r.day)}`, x, top, font(500, 'normal', 32), accent) + 22;
-  x = say(r.sectorTitle || def.name, x, top, font(500, 'normal', 32));
-  if (r.isBest) say('New best', x + 22, top, font(500, 'normal', 32), accent);
+  // On a picture it reads for everyone, so nobody is addressed.
+  const how = r.escaped ? 'Out of the Arc alive' : r.fire ? `Caught by the fire ${place(r.sectorTitle)}` : r.sectorTitle || def.name;
+  x = say(how, x, top, font(500, 'normal', 32));
+  if (r.escaped ? r.quicker : r.isBest) say(r.escaped ? 'Fastest yet' : 'New best', x + 22, top, font(500, 'normal', 32), accent);
 
   x = M;
-  const stats = [[r.threads, 'threaded'], [r.perfects, 'perfect'], [r.grazes, 'near misses'], [kmh(r.topSpeed), 'km/h']];
+  const stats = [...(r.escaped ? [[ESCAPE, 'm']] : []), [r.threads, 'threaded'], [r.perfects, 'perfect'], [r.grazes, 'near misses'], [kmh(r.topSpeed), 'km/h']];
   for (const [n, label] of stats) {
     if (!n) continue;                                  // a short run has nothing to say about gaps
     x = say((n || 0).toLocaleString('en-US'), x, H - M, font(500, 'normal', 27));

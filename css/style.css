@@ -1,5 +1,5 @@
 /* Arc Runner interface: text on glass. White words straight on the picture, one accent that follows the
-   sector, and one shape, the arc, for the wordmark, the charge gauge and the result. */
+   sector, and one shape, the arc, for the wordmark, the gauges and the result. The fire has a colour of its own. */
 
 @font-face {
   font-family: Saira; src: url(../fonts/saira.woff2) format('woff2');
@@ -14,6 +14,7 @@
   --scrim: .5;
   --dim: rgba(255, 255, 255, .76);
   --line: rgba(255, 255, 255, .44);
+  --hot: 255, 78, 22;            /* the fire, in every sector */
   --vh: 100vh;
 
   /* margins, clear of notches and home bars */
@@ -27,8 +28,9 @@
   --dist: clamp(54px, 9.4vh, 92px);
   --score: clamp(84px, min(17.5vw, 31vh), 330px);
   --gauge: clamp(300px, 27vw, 430px);
-  --hint-b: calc(var(--b) + 108px);
+  --hint-b: calc(var(--b) + 136px);
   --card-b: calc(var(--b) + clamp(176px, 22vh, 250px));
+  --say-t: calc(var(--t) + var(--dist) + 62px);          /* radio lines, under the instruments at the top */
 }
 @supports (height: 100dvh) { :root { --vh: 100dvh; } }
 /* Deep reds and oranges need a little light in them before they work as words. */
@@ -49,8 +51,9 @@ body {
   -webkit-tap-highlight-color: transparent; touch-action: none;
 }
 #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-/* No cursor in flight: the pointer steers across the course, so a sight on the screen would point somewhere else. */
+/* No cursor in flight: the sight takes its place. */
 .flying #view { cursor: none; }
+.nb { white-space: nowrap; }
 .defs, .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 #ui { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
@@ -127,17 +130,18 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
 .dare { margin-bottom: clamp(18px, 3.6vh, 36px); font-size: clamp(21px, 1.9vw, 30px); line-height: 1.25; text-wrap: balance; text-shadow: 0 0 16px rgba(0, 0, 0, .55), 0 1px 2px rgba(0, 0, 0, .4); }
 .dare b { font-weight: 700; font-stretch: 112%; white-space: nowrap; }
 
-.brand { margin-bottom: clamp(26px, 5.2vh, 58px); line-height: 0; }
+.brand { margin-bottom: clamp(18px, 3.4vh, 38px); line-height: 0; }
+.story { margin-bottom: clamp(24px, 4.6vh, 50px); font-size: clamp(20px, 1.75vw, 28px); line-height: 1.3; text-wrap: balance; text-shadow: 0 0 16px rgba(0, 0, 0, .55), 0 1px 2px rgba(0, 0, 0, .4); }
 .wm { overflow: visible; }
 .wm-wide { width: min(100%, 1080px, 60vw); }
 .wm-tall { display: none; }
 .sweep { fill: none; stroke-dasharray: 1.001; stroke-dashoffset: calc(1 - var(--p, 0)); transition: stroke-dashoffset .5s cubic-bezier(.2, .6, .2, 1); }
 .stop { stop-color: var(--accent); }
-.status { height: 0; color: var(--dim); font-size: 18px; }
+.status { height: 0; color: var(--dim); font-size: 18px; transform: translateY(calc(clamp(24px, 4.6vh, 50px) * -1 - 1.5em)); }
 
 /* While loading, the buttons keep their places so the wordmark does not move when they arrive. */
-#s-front .actions, #s-front .foot, #s-front .top-right { transition: opacity .6s .1s; }
-[data-screen=loading] :is(.actions, .foot, .top-right) { visibility: hidden; opacity: 0; }
+#s-front :is(.actions, .foot, .top-right, .story) { transition: opacity .6s .1s; }
+[data-screen=loading] :is(.actions, .foot, .top-right, .story) { visibility: hidden; opacity: 0; }
 #ui:not([data-screen=loading]) .status { visibility: hidden; }
 
 .bests { display: flex; gap: 34px; margin-left: 20px; }
@@ -145,7 +149,7 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
 .bests dd { font-size: 21px; font-weight: 500; line-height: 1.2; white-space: nowrap; }
 
 .foot { display: flex; align-items: center; justify-content: space-between; gap: 6px 32px; min-height: 44px; margin-top: clamp(14px, 4.4vh, 44px); }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 26px; list-style: none; color: var(--dim); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 20px; list-style: none; color: var(--dim); }
 .legend b { font-weight: 600; color: #fff; }
 .links { display: flex; gap: 28px; }
 .links a { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; white-space: nowrap; color: var(--dim); text-decoration: none; }
@@ -159,17 +163,23 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
 }
 .dist { display: flex; justify-content: center; align-items: baseline; font-size: var(--dist); height: 1em; line-height: 1; }
 .digits { display: flex; }
+.dist.long { font-size: calc(var(--dist) * .84); padding-top: .1em; }
 .digits i { font-style: normal; width: .665em; height: 1em; text-align: center; contain: strict; }
 .digits .comma { width: .27em; contain: none; }
 /* The digit cells have no baseline of their own, so the unit is lifted to where theirs is. */
 .dist .unit { width: 0; white-space: nowrap; font-size: .4em; font-stretch: 110%; color: var(--dim); text-indent: .3em; transform: translateY(-.38em); }
-.run-line { width: 176px; height: 2px; margin: 9px auto 0; background: rgba(255, 255, 255, .28); opacity: 0; }
-.run-line.on { opacity: 1; }
-.run-line i { display: block; height: 100%; background: #fff; transform: scaleX(0); transform-origin: 0 50%; }
-.run-line.past i { background: var(--accent); }
+/* The whole escape: gone, best so far, and at the end the way out. */
+.way { position: relative; width: 232px; height: 2px; margin: 10px auto 0; background: rgba(255, 255, 255, .3); }
+.way i { position: absolute; top: 0; }
+.way .gone { left: 0; width: 100%; height: 100%; background: #fff; transform: scaleX(0); transform-origin: 0 50%; }
+.way.past .gone { background: var(--accent); }
+.way .tick { width: 2px; height: 8px; margin: -3px 0 0 -1px; background: #fff; }
+.way.past .tick { opacity: .5; }
+.way .end { left: 100%; width: 9px; height: 9px; margin-top: -3.5px; border: 1.5px solid #fff; border-radius: 50%; }
 .sub { display: flex; justify-content: center; gap: 18px; margin-top: 7px; font-size: 18px; line-height: 1.3; font-stretch: 90%; }
 .speed { color: var(--dim); }
 .speed .num { font-stretch: 100%; color: #fff; }
+[data-fuel=burn] .speed .num { font-weight: 600; box-shadow: 0 2px 0 var(--accent); }
 
 .round {
   position: absolute; top: calc(var(--t) - 6px); right: calc(var(--r) - 8px); width: 48px; height: 48px;
@@ -179,7 +189,7 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
 .round:hover { opacity: 1; }
 .round .icon { width: 24px; height: 24px; }
 
-.arc-gauge { position: absolute; left: 50%; bottom: calc(var(--b) - 8px); width: var(--gauge); margin-left: calc(var(--gauge) / -2); }
+.arc-gauge { position: absolute; left: 50%; bottom: calc(var(--b) + 18px); width: var(--gauge); margin-left: calc(var(--gauge) / -2); }
 .arc-gauge > svg { display: block; width: 100%; overflow: visible; }
 .arc-gauge path { fill: none; stroke: #fff; }
 .arc-gauge .g-back { stroke: rgb(var(--dark)); stroke-width: 9; stroke-opacity: .42; }
@@ -191,6 +201,38 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
 .armed .g-shield { opacity: 1; transform: none; }
 .armed .g-shield-glow { opacity: .26; transform: none; }
 .arc-gauge.armed .g-tick { stroke: var(--accent); stroke-opacity: 1; }
+
+/* The tank, right under the arc: a broad band that is calm when full, lit while it burns, thin while it fills again. */
+.arc-gauge .f-back { stroke: rgb(var(--dark)); stroke-width: 11; stroke-opacity: .34; }
+.arc-gauge .f-track { stroke-width: 6; stroke-opacity: .16; }
+.arc-gauge .f-fill { stroke-width: 6; stroke-opacity: .62; stroke-dasharray: 1 1.01; stroke-dashoffset: 0; transition: stroke-opacity .2s, stroke-width .2s; }
+[data-fuel=burn] .arc-gauge .f-fill { stroke: var(--accent); stroke-opacity: 1; stroke-width: 9; }
+[data-fuel=fill] .arc-gauge .f-fill { stroke-opacity: .42; stroke-width: 3; }
+[data-fuel=dry] .arc-gauge .f-track { stroke: rgb(var(--hot)); stroke-opacity: .95; stroke-width: 2.5; animation: dry .34s steps(2, jump-none) infinite; }
+@keyframes dry { from { stroke-opacity: .95; } to { stroke-opacity: .25; } }
+
+/* How far behind the fire is. --d: 0 while it is only a number, 1 when it is here. */
+.fire { position: absolute; left: 50%; top: 100%; transform: translate(-50%, -7px); padding: 1px 12px 2px; white-space: nowrap; border-radius: 3px; font-size: 16px; line-height: 1.3; font-stretch: 90%; opacity: .5; text-shadow: 0 0 6px rgba(0, 0, 0, .7), 0 1px 2px rgba(0, 0, 0, .6); transition: opacity .3s; }
+.fire .num { font-stretch: 100%; }
+.fire.near { opacity: 1; font-weight: 600; font-size: calc(18px + 10px * var(--d)); background-color: rgba(var(--hot), calc(.45 + .5 * var(--d))); }
+.fire.close { animation: heat .3s ease-in-out infinite alternate; }
+@keyframes heat { to { background-color: rgba(var(--hot), .45); } }
+
+/* The sight. The ring is the tank as well, because that is where the eyes are. */
+.aim { opacity: 0; transition: opacity .25s; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .55)); }
+.aim.on { opacity: 1; }
+.aim i { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+.ring svg { position: absolute; left: -16px; top: -16px; width: 32px; height: 32px; }
+.ring circle { fill: none; stroke: #fff; stroke-width: 1.6; }
+.ring .r-back { stroke: rgb(var(--dark)); stroke-width: 4; stroke-opacity: .3; }
+.ring .r-track { stroke-opacity: .4; stroke-width: 1.2; }
+.ring .r-fuel { stroke-dasharray: 1 1.01; }
+[data-fuel=burn] .ring .r-fuel { stroke: var(--accent); stroke-width: 3; }
+[data-fuel=fill] .ring .r-fuel { stroke-opacity: .75; }
+[data-fuel=dry] .ring .r-track { stroke: rgb(var(--hot)); stroke-opacity: 1; stroke-width: 2; }
+.aim .dot::before { content: ''; position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; border-radius: 50%; background: #fff; }
+#ui:not([data-device=mouse]) .ring { display: none; }
+#ui:not([data-device=mouse]) .dot { opacity: .6; }
 
 /* Roll fit: a wing between two marks. Level with them means it goes through. */
 .fit { position: absolute; left: 50%; bottom: calc(100% + 6px); width: 0; height: 0; opacity: 0; }
@@ -207,12 +249,42 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
   opacity: 0; will-change: transform, opacity; text-shadow: 0 0 12px rgba(0, 0, 0, .7), 0 1px 3px rgba(0, 0, 0, .55);
 }
 /* News goes under the distance; threading and near misses go just above the arc they charge. Both stay off the ship. */
-.lane0 { --at: calc(var(--vh) - var(--t) - var(--b) - var(--dist) - 142px - var(--gauge) / 6); font-size: 32px; }
+.lane0 { --at: calc(var(--vh) - var(--t) - var(--b) - var(--dist) - 164px - var(--gauge) / 5.4); font-size: 32px; }
+.talking .lane0 { margin-bottom: -52px; }
 .lane1 { --at: 32px; font-size: 25px; }
 .lane2 { --at: 2px; font-size: 19px; font-weight: 500; }
 /* White words on their own patch of shade: an accent colour is also the colour of the fog behind it. */
 .toast::before { content: ''; position: absolute; z-index: -1; inset: -1.3em -2.4em; background: radial-gradient(closest-side, rgba(var(--dark), .66), rgba(var(--dark), .36) 50%, transparent); }
 .toast:is([data-kind=perfect], [data-kind=shield], [data-kind=record])::after { content: ''; position: absolute; left: 0; right: 0; bottom: -.36em; height: 2px; background: var(--accent); }
+
+/* A distance to be proud of, under the instruments. */
+.mile { position: absolute; left: 50%; top: calc(var(--say-t) + 46px); transform: translateX(-50%); opacity: 0; text-align: center; white-space: nowrap; line-height: 1.1; text-shadow: 0 0 22px rgba(0, 0, 0, .6), 0 1px 3px rgba(0, 0, 0, .5); }
+.mile b { display: block; font-size: clamp(34px, 3.1vw, 56px); font-weight: 300; font-stretch: 125%; }
+.mile span { display: block; margin-top: 6px; font-size: clamp(18px, 1.5vw, 24px); }
+.mile::before { content: ''; position: absolute; z-index: -1; inset: -50px -30%; background: radial-gradient(closest-side, rgba(var(--dark), .5), rgba(var(--dark), .28) 50%, transparent); }
+
+/* The radio: a voice in the headset, set apart from the instruments by its little signal. */
+.caption {
+  position: absolute; left: 50%; top: var(--say-t); width: max-content; max-width: min(86vw, 620px); transform: translateX(-50%); display: flex; align-items: center; gap: 13px;
+  font-size: clamp(19px, 1.65vw, 26px); line-height: 1.25; font-weight: 500; font-stretch: 88%; text-wrap: balance;
+  opacity: 0; transition: opacity .3s; text-shadow: 0 0 10px rgba(0, 0, 0, .85), 0 1px 2px rgba(0, 0, 0, .7);
+}
+.caption::before { content: ''; position: absolute; z-index: -1; inset: -26px -48px; background: radial-gradient(closest-side, rgba(var(--dark), .7), rgba(var(--dark), .4) 55%, transparent); }
+.caption.on { opacity: 1; transition-duration: .1s; }
+:is([data-screen=loading], [data-screen=title], [data-screen=pause]) .caption { display: none; }
+:is([data-screen=intro], [data-screen=outro]) .caption { top: auto; bottom: calc(var(--b) + 7vh); font-size: clamp(22px, 2.2vw, 34px); max-width: min(86vw, 820px); }
+[data-screen=over] .caption { top: var(--t); }
+.signal { flex: none; display: flex; align-items: center; gap: 3px; height: 20px; }
+.signal i { width: 2.5px; height: 100%; background: var(--accent); transform: scaleY(.25); }
+.caption.on .signal i { animation: signal .26s ease-in-out infinite alternate; }
+.caption.on .signal :nth-child(2) { animation-duration: .19s; } .caption.on .signal :nth-child(3) { animation-duration: .33s; } .caption.on .signal :nth-child(4) { animation-duration: .23s; }
+@keyframes signal { to { transform: scaleY(1); } }
+
+/* ---- scenes ---- */
+
+.skip { position: absolute; right: calc(var(--r) - 10px); bottom: calc(var(--b) - 12px); padding: 0 10px; opacity: .7; text-shadow: 0 0 8px rgba(0, 0, 0, .8); }
+.screen.on .skip { animation: late 1.2s; }
+@keyframes late { 0%, 50% { opacity: 0; } }
 
 .hint {
   isolation: isolate; position: absolute; left: 50%; bottom: var(--hint-b); width: min(92vw, 660px); margin-left: max(-46vw, -330px);
@@ -236,19 +308,29 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
 
 /* ---- touch buttons: a thumb's arc in the lower right corner ---- */
 
-#touch { display: none; --x: max(18px, env(safe-area-inset-right, 0px)); --y: max(20px, calc(env(safe-area-inset-bottom, 0px) + 10px)); }
+#touch { display: none; --k: 1px; --x: max(14px, env(safe-area-inset-right, 0px)); --y: max(16px, calc(env(safe-area-inset-bottom, 0px) + 8px)); }
 [data-device=touch] #touch { display: block; }
 .pad-btn {
-  position: absolute; display: grid; place-items: center; border-radius: 50%; color: #fff; touch-action: none; cursor: pointer;
+  position: absolute; z-index: 1; display: grid; place-items: center; border-radius: 50%; color: #fff; touch-action: none; cursor: pointer; padding: 0;
   background: rgba(5, 10, 14, .3); border: 1.5px solid rgba(255, 255, 255, .5); transition: background-color .1s, transform .1s;
+  width: calc(var(--s) * var(--k)); height: calc(var(--s) * var(--k)); right: calc(var(--x) + var(--px) * var(--k)); bottom: calc(var(--y) + var(--py) * var(--k));
 }
-.pad-btn::before { content: ''; position: absolute; inset: -9px; border-radius: 50%; }   /* a larger target than it looks */
-.pad-btn svg { width: 32px; height: 32px; }
-.flip { right: var(--x); bottom: var(--y); width: 96px; height: 96px; font: 600 23px/1 Saira, sans-serif; font-stretch: 110%; }
-.turn-l { right: calc(var(--x) + 112px); bottom: calc(var(--y) + 6px); width: 66px; height: 66px; }
-.turn-r { right: calc(var(--x) + 26px); bottom: calc(var(--y) + 114px); width: 66px; height: 66px; }
-.pad-btn.down { background: rgba(255, 255, 255, .38); transform: scale(.95); }
-.cue-flip .flip, .cue-turn .turn-l, .cue-turn .turn-r { border-color: var(--accent); background: rgba(5, 10, 14, .55); animation: cue .8s ease-in-out infinite alternate; }
+.pad-btn::before { content: ''; position: absolute; inset: calc(-8 * var(--k)); border-radius: 50%; }   /* a larger target than it looks */
+.pad-btn svg { width: 46%; height: 46%; }
+/* Boost lies where the thumb rests. The others stand around it, near enough to roll the thumb onto them without lifting it. */
+.boost { --s: 116; --px: 0; --py: 0; z-index: 0; border-color: transparent; font: 600 calc(23 * var(--k))/1 Saira, sans-serif; font-stretch: 110%; }
+.boost::before { inset: calc(-16 * var(--k)); }
+.boost .tank { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tank circle { fill: none; stroke: #fff; stroke-width: 5; stroke-opacity: .24; }
+.tank .b-fuel { stroke-dasharray: 1 1.01; stroke-opacity: .9; }
+[data-fuel=burn] .b-fuel { stroke: var(--accent); stroke-width: 8; stroke-opacity: 1; }
+[data-fuel=fill] .b-fuel { stroke-opacity: .6; stroke-width: 3; }
+[data-fuel=dry] .b-track { stroke: rgb(var(--hot)); stroke-opacity: 1; stroke-width: 3; animation: dry .34s steps(2, jump-none) infinite; }
+.flip { --s: 82; --px: 94; --py: 122; font: 600 calc(21 * var(--k))/1 Saira, sans-serif; font-stretch: 110%; }
+.turn-l { --s: 62; --px: 134; --py: 34; }
+.turn-r { --s: 62; --px: 10; --py: 134; }
+.pad-btn.down { background: rgba(255, 255, 255, .34); transform: scale(.95); }
+.cue-flip .flip, .cue-turn .turn-l, .cue-turn .turn-r, .cue-boost .boost { border-color: var(--accent); background: rgba(5, 10, 14, .55); animation: cue .8s ease-in-out infinite alternate; }
 @keyframes cue { from { box-shadow: 0 0 0 0 var(--accent); } to { box-shadow: 0 0 0 5px var(--accent); } }
 
 /* ---- pause ---- */
@@ -260,6 +342,7 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
 /* ---- result ---- */
 
 .where { font-size: clamp(21px, 2.1vw, 32px); line-height: 1.2; font-weight: 500; }
+.score.out .unit { display: none; }
 #o-mode:not(:empty) { color: var(--accent-text); margin-right: .7em; }
 .score { font-size: var(--score); font-weight: 300; line-height: .86; letter-spacing: -.02em; margin: .1em 0 .1em -.045em; white-space: nowrap; }
 .score .unit { font-size: .38em; letter-spacing: 0; color: var(--dim); margin-left: .22em; }
@@ -274,6 +357,10 @@ kbd { font: 500 15px/1 Saira, sans-serif; font-stretch: 80%; opacity: .6; paddin
 .track .t-run { stroke: var(--accent); stroke-width: 3.5; stroke-dasharray: 1.001; stroke-dashoffset: 1; }
 .track .t-marks { stroke-width: 2; transition: opacity .2s; }
 #track-label { position: absolute; left: 0; top: 0; width: 0; height: 0; display: flex; justify-content: center; align-items: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#track-end { position: absolute; left: 0; top: 0; width: 0; height: 0; display: flex; justify-content: flex-end; align-items: center; white-space: nowrap; color: var(--dim); }
+#track-end::after { content: ''; flex: none; width: 9px; height: 9px; margin: 0 2px 0 9px; border: solid; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+#track-end.on-line { justify-content: center; color: #fff; }
+#track-end.on-line::after { content: none; }
 #track-label.end { justify-content: flex-end; }
 #track-label.start { justify-content: flex-start; }
 
@@ -316,7 +403,8 @@ dialog img { display: block; width: 100%; height: auto; -webkit-user-select: aut
   .bests dt { font-size: 19px; }
   .bests dd { font-size: 26px; }
   .legend { gap: 4px 34px; }
-  .run-line { width: 220px; }
+  .way { width: 300px; }
+  .fire { font-size: 19px; }
   .sub { font-size: 22px; }
   .lane0 { font-size: 40px; }
   .lane1 { --at: 38px; font-size: 32px; }
@@ -348,7 +436,7 @@ dialog img { display: block; width: 100%; height: auto; -webkit-user-select: aut
 /* ---- phones held upright ---- */
 
 @media (max-width: 560px) and (orientation: portrait) {
-  :root { --dist: 60px; --score: min(25.5vw, 15vh); --gauge: 300px; --hint-b: calc(var(--b) + 206px); --card-b: calc(var(--b) + 282px); }
+  :root { --dist: 60px; --score: min(25.5vw, 15vh); --gauge: 300px; --hint-b: calc(var(--b) + 232px); --card-b: calc(var(--b) + 282px); }
   [data-screen=title] .shade::before {
     background: linear-gradient(to top, rgba(var(--dark), .88), rgba(var(--dark), .52) 42%, transparent 80%), linear-gradient(rgba(var(--dark), .62), transparent 24%);
   }
@@ -377,28 +465,36 @@ dialog img { display: block; width: 100%; height: auto; -webkit-user-select: aut
   .stats div { display: flex; align-items: baseline; gap: 7px; white-space: nowrap; }
   .stats dt { font-size: 16px; }
   .stats dd { order: -1; font-size: 21px; }
+  .story { font-size: 18px; }
+  .card h2 { font-size: 8.4vw; }
+  .hint { font-size: 19px; }
+  .mile b { font-size: 30px; }
   #s-over .btn { min-height: 48px; }
   #s-over .btn.primary { min-height: 58px; }
   #s-over .actions { gap: 10px; }
 }
 /* Thumbs cover the lower half of an upright screen, so the instruments go up under the distance. */
 @media (orientation: portrait) {
+  :root:has([data-device=touch]) { --say-t: calc(var(--t) + var(--dist) + 134px); }
   [data-device=touch] .arc-gauge { --gauge: 250px; bottom: auto; top: calc(var(--t) + var(--dist) + 48px); }
-  [data-device=touch] .fit { bottom: auto; top: calc(100% + 36px); }
-  [data-device=touch] .toasts { bottom: auto; top: calc(100% + 86px); }
+  [data-device=touch] .fit { bottom: auto; top: calc(100% + 108px); }
+  [data-device=touch] .toasts { bottom: auto; top: calc(100% + 148px); }
   [data-device=touch] .toast { bottom: auto; top: var(--at); }
-  [data-device=touch] .lane0 { --at: 82px; }
-  [data-device=touch] .lane1 { --at: 30px; }
+  [data-device=touch] .lane0 { --at: -98px; }
+  [data-device=touch] .lane1 { --at: 26px; }
   [data-device=touch] .lane2 { --at: 0px; }
+  [data-device=touch].talking .lane0 { margin: 56px 0 0; }
 }
 
 @media (orientation: portrait) { :root { --card-b: 47vh; } }
-@media (max-width: 560px) and (orientation: portrait) { .score.long { font-size: calc(var(--score) * .79); } }
+@media (max-width: 560px) and (max-height: 720px) and (orientation: portrait) { :root { --dist: 50px; --card-b: 53vh; } }
+@media (max-width: 560px) and (orientation: portrait) { .score.long { font-size: calc(var(--score) * .79); } .score.longest { font-size: calc(var(--score) * .67); } }
+@media (max-width: 370px) { #touch { --k: .87px; } }
 
 /* ---- phones held sideways ---- */
 
 @media (max-height: 520px) and (orientation: landscape) {
-  :root { --dist: 46px; --score: 108px; --gauge: 240px; --hint-b: calc(var(--b) + 62px); --card-b: calc(var(--b) + 128px); }
+  :root { --dist: 46px; --score: 108px; --gauge: 240px; --hint-b: calc(var(--b) + 84px); --card-b: calc(var(--b) + 116px); --say-t: calc(var(--t) + var(--dist) + 40px); }
   body { font-size: 16px; }
   [data-screen=over] .shade::before { background: linear-gradient(to top, rgba(var(--dark), .92), rgba(var(--dark), .42)); }
 
@@ -411,17 +507,21 @@ dialog img { display: block; width: 100%; height: auto; -webkit-user-select: aut
   .bests { gap: 24px; margin-left: 10px; }
   .bests dd { font-size: 19px; }
 
-  .run-line { width: 130px; margin-top: 5px; }
+  .way { width: 170px; margin-top: 6px; }
   .sub { font-size: 16px; margin-top: 4px; }
   .hint { font-size: 20px; width: 380px; margin-left: -190px; }
   .toasts { bottom: calc(100% + 28px); }
-  .lane0 { --at: calc(var(--vh) - 226px); font-size: 26px; }
+  .lane0 { --at: calc(var(--vh) - var(--b) - 214px); font-size: 26px; }
+  .talking .lane0 { margin-bottom: -34px; }
+  .mile { top: calc(var(--say-t) + 30px); }
+  .mile b { font-size: 28px; } .mile span { margin-top: 2px; font-size: 16px; }
+  .fire { font-size: 14px; }
+  .fire.near { font-size: calc(16px + 6px * var(--d)); }
   .lane1 { --at: 24px; font-size: 21px; }
   .lane2 { --at: 0px; font-size: 17px; }
-  .card h2 { font-size: 42px; }
-  .flip { width: 88px; height: 88px; }
-  .turn-l { right: calc(var(--x) + 102px); }
-  .turn-r { bottom: calc(var(--y) + 104px); }
+  .card h2 { font-size: 34px; }
+  .card p { margin-top: 4px; font-size: 17px; }
+  #touch { --k: .95px; }
 
   .track { height: 44px; }
   .where { font-size: 19px; }
@@ -440,8 +540,10 @@ dialog img { display: block; width: 100%; height: auto; -webkit-user-select: aut
   .foot { margin-top: 4px; }
   #s-front .legend, .stats small { display: none; }
   #s-front .foot { justify-content: flex-end; }
+  #touch { --k: .84px; }
+  .story { margin-bottom: 14px; font-size: 17px; }
   .track { height: 32px; }
-  #track-label { display: none; }
+  #track-label, #track-end { display: none; }
   .where, .verdict { font-size: 17px; }
   .stats { margin: 0 0 8px; }
   #s-pause h2 { font-size: 36px; }

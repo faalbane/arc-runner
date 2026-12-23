@@ -1,25 +1,36 @@
 // Screens and flight instruments. All markup is in index.html; this file fills it in and moves it.
 // hud() runs every frame, so it only touches the page when something visible changed.
-import { LINKS } from './config.js';
-import { metres, kmh, dailyNumber, sectorByTitle, shareUrl, xIntent, makeCard, isCard } from './share.js';
+import { LINKS, ESCAPE, SECTOR_LEN } from './config.js';
+import { metres, kmh, clock, ending, dailyNumber, sectorByTitle, shareUrl, xIntent, makeCard, isCard } from './share.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+// Keys that do something else, or nothing by themselves: they do not skip a scene. Shift may already be the boost.
+const SILENT = /^(Shift|Control|Alt|AltGraph|Meta|CapsLock|NumLock|ScrollLock|Fn|Tab|[mM]|F\d+|Audio.*|Media.*|Unidentified|Dead)$/;
 const setText = (el, text) => { if (el._t !== text) { el._t = text; el.textContent = text; } };
 const PRESS_GUARD = 350;       // ms: a button mashed during the crash must not skip the result
+// ms before a press skips a scene. The intro starts under the finger that pressed Launch; the outro under hands that are still flying.
+const SKIP_GUARD = { intro: 400, outro: 1500 };
 
 // What each device calls its controls. **bold** marks the name of the control.
 const LEGEND = {
-  mouse: [['Mouse or WASD', 'to steer'], ['Click or Space', 'to fly on edge'], ['Q and E', 'to turn 45°'], ['Esc', 'to pause']],
-  touch: [['Drag anywhere', 'to steer'], ['Flip', 'to fly on edge'], ['Arrows', 'to turn 45°']],
-  pad: [['Left stick', 'to steer'], ['A', 'to fly on edge'], ['Bumpers', 'to turn 45°'], ['Start', 'to pause']],
+  mouse: [['Mouse or WASD', 'to steer'], ['Shift or right click', 'to boost'], ['Click or Space', 'to fly on edge'], ['Q and E', 'to turn 45°']],
+  touch: [['Drag anywhere', 'to steer'], ['Hold Boost', 'to go faster'], ['Flip', 'to fly on edge'], ['Arrows', 'to turn 45°']],
+  pad: [['Left stick', 'to steer'], ['Right trigger', 'to boost'], ['A', 'to fly on edge'], ['Bumpers', 'to turn 45°']],
 };
 LEGEND.keys = LEGEND.mouse;
+// Said only where there is time to read it: on the pause screen.
+const LEGEND_ALL = { mouse: [['F', 'boosts too'], ['Esc', 'to pause']], pad: [['Start', 'to pause']] };
+LEGEND_ALL.keys = LEGEND_ALL.mouse;
 
 const HINTS = {
   steer: {
-    mouse: '**Move the mouse** to steer', keys: '**WASD** or the **arrow keys** steer',
-    touch: '**Drag anywhere** to steer', pad: 'The **left stick** steers',
+    mouse: '**Fly where you point**', keys: '**WASD** or the **arrow keys** steer',
+    touch: '**Drag** the way you want to go, **and hold**', pad: 'The **left stick** steers',
+  },
+  boost: {
+    mouse: 'Hold **Shift** or the **right button** to boost', keys: 'Hold **Shift** to boost',
+    touch: 'Hold **Boost** to pull away from the fire', pad: 'Hold the **right trigger** to boost',
   },
   flip: {
     mouse: '**Click** or **Space** to fly on edge', keys: '**Space** to fly on edge',
@@ -34,6 +45,13 @@ const HINTS = {
     touch: '**Flip** to fly flat again', pad: '**A** to fly flat again',
   },
   arc: 'Gaps and near misses fill the arc. **A full arc takes one hit for you**',
+};
+
+// What there is to be proud of at each milestone. Any other distance just says how far is left.
+const MILES = {
+  10000: ['10,000 m', 'A tenth of the way out'], 25000: ['25,000 m', 'A quarter of the way out'],
+  50000: ['Halfway out', '50,000 m to open space'], 75000: ['75,000 m', 'Three quarters of the way out'],
+  90000: ['90,000 m', '10,000 m to open space'], 98800: ['Nearly out', '1,200 m, straight ahead'],
 };
 
 // lane 0: news, lane 1: threading, lane 2: near misses. One toast per lane, so they never overlap.
@@ -87,7 +105,10 @@ export class UI {
     this._focusScreen();
     if ($('picture').open) $('picture').close();
     if (name === 'play' && from !== 'pause') this._resetHud();
+    // A line that is being spoken when the scene ends is heard, and read, in flight.
+    if (name === 'title' || name === 'loading' || (name === 'play' && from !== 'intro' && from !== 'pause')) this.caption(null);
     if (name === 'pause') $('live').textContent = 'Paused';
+    if (name === 'intro' || name === 'outro') $('live').textContent = 'Scene. Press any key to skip.';
     if (name === 'over') { if (this._fresh) this._playResult(); }     // over() may come before or after
     if (name !== 'over') cancelAnimationFrame(this._count);
     if (name !== 'play' && name !== 'pause') { this.hint(null); this._cardAnim?.cancel(); }
@@ -98,36 +119,51 @@ export class UI {
     setText($('load-pct'), p > 0 && p < 1 ? Math.round(p * 100) + '%' : '');
   }
 
-  title({ best = 0, day = 0, dailyBest = 0, challenge = null } = {}) {
+  title({ best = 0, day = 0, dailyBest = 0, challenge = null, fastest = 0 } = {}) {
     document.documentElement.style.removeProperty('--accent');      // back to the colour of the game itself
     delete this.root.dataset.sector;
     setText($('daily-n'), '#' + dailyNumber(day));
     $('best-box').hidden = !(best > 0); setText($('t-best'), metres(best) + ' m');
     $('today-box').hidden = !(dailyBest > 0); setText($('t-today'), metres(dailyBest) + ' m');
     $('dare').hidden = $('b-dare').hidden = !challenge;
-    if (challenge) setText($('dare-dist'), metres(challenge.dist) + ' m');
+    $('fast-box').hidden = !(fastest > 0); setText($('t-fast'), clock(fastest));
+    if (challenge) {
+      const t = challenge.time;
+      setText($('dare-a'), t ? 'Someone got out on this course in' : 'Someone got');
+      setText($('dare-dist'), t ? clock(t) : metres(challenge.dist) + ' m');
+      setText($('dare-b'), t ? 'Beat that.' : 'on this course. Beat it.');
+    }
     // Only one button leads: with a challenge, that is the challenge.
     $('b-launch').classList.toggle('primary', !challenge);
   }
 
   over(r) {
     this.result = r;
-    const dist = Math.floor(r.dist), rival = r.challenge?.dist || 0, best = r.best || 0;
+    const dist = Math.floor(r.dist), rival = r.challenge?.dist || 0, theirs = r.challenge?.time || 0, best = r.best || 0, out = !!r.escaped;
     setText($('o-mode'), r.mode === 'daily' ? `Daily run #${dailyNumber(r.day)}` : r.mode === 'challenge' ? 'Challenge' : '');
-    setText($('o-sector'), r.sectorTitle || '');
-    setText($('o-dist'), metres(r.dist));
-    $('o-dist').parentElement.classList.toggle('long', dist > 9999);
+    setText($('o-sector'), ending(r));
+    // An escape is always the same distance: then the number is the time.
+    setText($('o-dist'), out ? clock(r.time) : metres(dist));
+    $('o-score').classList.toggle('out', out); $('o-score').classList.toggle('long', out || dist > 9999); $('o-score').classList.toggle('longest', !out && dist > 99999);
     setText($('o-threads'), metres(r.threads)); setText($('o-perfects'), metres(r.perfects));
     setText($('o-grazes'), metres(r.grazes)); setText($('o-speed'), String(kmh(r.topSpeed)));
 
-    const lines = [];
-    const day = r.mode === 'daily' ? ' today' : '';
-    if (r.isBest) lines.push(`**New best${day}**`);
-    if (rival && dist > rival) lines.push(`**Challenge beaten** by ${metres(dist - rival)} m`);
-    else if (rival === dist && rival) lines.push('**Level with the challenge**, to the metre');
-    else if (rival) lines.push(`${metres(rival - dist)} m short of the challenge`);
-    else if (!r.isBest && best > dist) lines.push(`${metres(best - dist)} m short of your best${day}`);
-    this._rich($('o-verdict'), lines.join('  '));
+    const lines = [], day = r.mode === 'daily' ? ' today' : '';
+    if (out) {
+      const off = r.time - r.fastest;
+      if (theirs) lines.push(r.time < theirs ? `**Challenge beaten** by ${(theirs - r.time).toFixed(1)} s` : `${(r.time - theirs).toFixed(1)} s behind the challenge`);
+      else if (rival) lines.push('**Challenge beaten**, all the way out');
+      if (r.firstOut) lines.push(`**Your first way out**, ${metres(ESCAPE)} m`);
+      else if (r.quicker) lines.push('**Your fastest yet**');
+      else if (r.fastest > 0 && off > 0) lines.push(`${off.toFixed(1)} s off your fastest, ${clock(r.fastest)}`);
+    } else {
+      if (r.isBest) lines.push(`**New best${day}**`);
+      if (rival && dist > rival) lines.push(`**Challenge beaten** by ${metres(dist - rival)} m`);
+      else if (rival === dist && rival) lines.push('**Level with the challenge**, to the metre');
+      else if (rival && !theirs) lines.push(`${metres(rival - dist)} m short of the challenge`);
+      lines.push(`${metres(ESCAPE - dist)} m from open space`);
+    }
+    this._rich($('o-verdict'), lines.join('\u2003'));
 
     $('b-post').href = xIntent(r);
     this._label($('b-copy'), null); this._label($('b-save'), null);
@@ -135,7 +171,7 @@ export class UI {
     this._setAccent(sectorByTitle(r.sectorTitle));
     this._fresh = true;
     if (this.screen === 'over') this._playResult();
-    $('live').textContent = `You flew ${metres(r.dist)} metres and crashed in ${r.sectorTitle}. ${$('o-verdict').textContent}`;
+    $('live').textContent = out ? `You escaped the Arc in ${clock(r.time)}. ${$('o-verdict').textContent}` : `${ending(r)} after ${metres(dist)} metres. ${$('o-verdict').textContent}`;
   }
 
   // For a browser or a machine that cannot run the game.
@@ -154,14 +190,32 @@ export class UI {
     if (now - this._textAt > 40) {
       this._textAt = now;
       this._digits(Math.max(0, Math.floor(h.dist)));
+      const long = h.dist >= 1e5;
+      if (long !== this._long) { this._long = long; $('digits').parentElement.classList.toggle('long', long); }
       setText($('h-speed'), String(kmh(h.speed)));
-      const run = h.best > 0 ? Math.round(clamp01(h.dist / h.best) * 200) / 200 : -1;
-      if (run !== this._run) {
-        this._run = run;
-        const el = $('run-line');
-        el.classList.toggle('on', run >= 0); el.classList.toggle('past', run >= 1);
-        el.firstElementChild.style.transform = `scaleX(${Math.max(0, run)})`;
-      }
+      const way = Math.round(clamp01(h.dist / ESCAPE) * 1000) / 1000;
+      if (way !== this._way) { this._way = way; $('way-gone').style.transform = `scaleX(${way})`; }
+      const best = h.best > 0 && h.best < ESCAPE ? h.best / ESCAPE : -1, past = h.dist > h.best;
+      if (best !== this._best) { this._best = best; $('way-best').hidden = best < 0; $('way-best').style.left = `${best * 100}%`; }
+      if (past !== this._past) { this._past = past; $('way').classList.toggle('past', past); }
+      // Far off, the last digits would only flicker in the corner of the eye.
+      const step = h.danger > 0 ? 1 : 10;
+      setText(this._fireM, h.lead == null ? '' : `${metres(Math.ceil(h.lead / step) * step)} m`);
+    }
+
+    // The tank: the lower arc, the ring around the pointer and the ring around the Boost button.
+    const fuel = Math.round(clamp01(h.fuel ?? 1) * 200) / 200;
+    if (fuel !== this._fuel) { this._fuel = fuel; const off = (1 - fuel).toFixed(3); for (const el of this._tanks) el.style.strokeDashoffset = off; }
+    const tank = h.dry ? 'dry' : h.boosting ? 'burn' : fuel < 0.995 ? 'fill' : 'full';
+    if (tank !== this._tank) { this._tank = tank; this.root.dataset.fuel = tank; }
+
+    // The fire: next to nothing while it is far, then the number grows, on a patch as hot as the edges of the picture.
+    const heat = Math.round(clamp01(h.danger || 0) * 40) / 40;
+    if (heat !== this._heat) {
+      if (heat > 0 && !(this._heat > 0)) $('live').textContent = 'The fire is close behind you';
+      this._heat = heat;
+      this._fire.classList.toggle('near', heat > 0); this._fire.classList.toggle('close', heat > 0.6);
+      this._fire.style.setProperty('--d', heat);
     }
 
     // The charge glides to its new value; a jump would read as a glitch.
@@ -214,6 +268,8 @@ export class UI {
     setText($('card-title'), title); setText($('card-line'), line || '');
     const dx = this.reducedMotion ? 0 : 1;
     this._cardAnim?.cancel();
+    // Every milestone lies on a gateway. A narrow screen has room for one of the two; the name also stands under the distance.
+    if (innerWidth < 560 && this._mileAnim?.playState === 'running') return;
     this._cardAnim = $('card').animate([
       { opacity: 0, transform: `translateX(${-18 * dx}px)`, offset: 0, easing: 'cubic-bezier(.1,.7,.2,1)' },
       { opacity: 1, transform: 'translateX(0)', offset: 0.18 },
@@ -222,7 +278,35 @@ export class UI {
     ], { duration: 2700 });
   }
 
-  // 'steer' | 'flip' | 'roll' | 'arc' show the words for the device in use. Any other text is shown as it is.
+  // A radio line, for as long as it is spoken. null takes it away.
+  caption(text, seconds = 3) {
+    const el = $('caption');
+    clearTimeout(this._captionOff);
+    this.root.classList.toggle('talking', !!text);
+    el.classList.toggle('on', !!text);
+    if (!text) return;
+    setText($('caption-text'), text);
+    if (this.muted) $('live').textContent = text;            // otherwise it is heard, and need not be read out as well
+    this._captionOff = setTimeout(() => this.caption(null), seconds * 1000 + 350);
+  }
+
+  // A short proud moment: a distance worth remembering, and what it means.
+  milestone(dist) {
+    const [a, b] = MILES[dist] || [`${metres(dist)} m`, `${metres(ESCAPE - dist)} m to open space`];
+    setText($('mile-a'), a); setText($('mile-b'), b);
+    $('live').textContent = `${a}. ${b}`;
+    const k = this.reducedMotion ? 0 : 1;
+    this._mileAnim?.cancel();
+    this._mileAnim = $('mile').animate([
+      { opacity: 0, transform: `translateX(-50%) scale(${1 + 0.14 * k})`, letterSpacing: `${0.12 * k}em`, offset: 0, easing: 'cubic-bezier(.1,.8,.2,1)' },
+      { opacity: 1, transform: 'translateX(-50%) scale(1)', letterSpacing: '0em', offset: 0.16 },
+      { opacity: 1, transform: 'translateX(-50%) scale(1)', letterSpacing: '0em', offset: 0.8, easing: 'ease-in' },
+      { opacity: 0, transform: 'translateX(-50%) scale(1)', letterSpacing: '0em', offset: 1 },
+    ], { duration: 3000 });
+    if (k) $('way').animate([{ transform: 'scale(1.35, 2.6)' }, { transform: 'scale(1)' }], { duration: 1100, easing: 'cubic-bezier(.1,.7,.2,1)' });
+  }
+
+  // 'steer' | 'boost' | 'flip' | 'roll' | 'level' | 'arc' show the words for the device in use. Any other text is shown as it is.
   hint(text) {
     this._hint = text || null;
     const el = $('hint'), preset = HINTS[text];
@@ -230,6 +314,7 @@ export class UI {
     this.root.classList.toggle('hinting', !!text);
     this.root.classList.toggle('cue-flip', text === 'flip' || text === 'level');
     this.root.classList.toggle('cue-turn', text === 'roll');
+    this.root.classList.toggle('cue-boost', text === 'boost');
     if (!text) { el.classList.toggle('cut', this._lanes.some((l, i) => i && l.anim?.playState === 'running')); el.classList.remove('on'); return; }
     this._rich(el, preset ? (typeof preset === 'string' ? preset : preset[this.device]) : text);
     el.classList.add('on');
@@ -239,7 +324,8 @@ export class UI {
     this.device = device;
     this.root.dataset.device = device;
     for (const ul of this.root.querySelectorAll('[data-legend]')) {
-      ul.replaceChildren(...LEGEND[device].map(([key, does]) => {
+      const rows = ul.dataset.legend ? [...LEGEND[device], ...(LEGEND_ALL[device] || [])] : LEGEND[device];
+      ul.replaceChildren(...rows.map(([key, does]) => {
         const li = document.createElement('li'), b = document.createElement('b');
         b.textContent = key; li.append(b, ' ' + does);
         return li;
@@ -304,16 +390,21 @@ export class UI {
       else if (e.target === $('picture')) $('picture').close();       // a click on the backdrop
     });
     addEventListener('keydown', (e) => {
+      if (this._scene()) { if (!e.repeat && !SILENT.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) this._skip(); return; }
       if (e.repeat || (e.key !== 'Enter' && e.key !== ' ') || $('picture').open) return;
       if (this.screen === 'play' || this.screen === 'loading') return;
       if (e.target.closest?.('button, a, input')) return;                    // the focused control handles it
       e.preventDefault();
       this._confirm();
     });
+    // Anywhere on the picture, not only on the button. A double click on Launch is one press, not two.
+    addEventListener('click', (e) => { if (this._scene() && !(e.detail === 2 && performance.now() - this._shownAt < 700)) this._skip(); });
+    addEventListener('contextmenu', (e) => { if (this._scene()) e.preventDefault(); });
     addEventListener('arcdevice', (e) => this.setDevice(e.detail));
     addEventListener('arccommand', (e) => {
       if ($('picture').open) { if (e.detail === 'back') $('picture').close(); return; }
       if (e.detail === 'mute') this._act('mute');
+      else if (this._scene()) this._skip();
       else if (e.detail === 'confirm') this._confirm();
       else if (e.detail === 'back') { if (this.screen === 'over') this._act('home'); else if (this.screen === 'pause') this._act('resume'); }
       else if (e.detail === 'pause') {
@@ -334,6 +425,9 @@ export class UI {
     this._toastDrift = innerHeight < 480 ? 8 : 14;
     if (this.screen === 'over') { this._drawTrack(); this._setRun(1); }
   }
+
+  _scene() { return this.screen === 'intro' || this.screen === 'outro'; }
+  _skip() { if (performance.now() - this._shownAt >= SKIP_GUARD[this.screen]) this.cb.onSkip?.(); }
 
   _confirm() {
     const act = { title: $('b-dare').hidden ? 'endless' : 'challenge', pause: 'resume', over: 'retry' }[this.screen];
@@ -411,12 +505,16 @@ export class UI {
     }
     this._gauge = $('gauge'); this._fit = $('fit'); this._bar = $('fit-bar');
     this._fillL = $('g-left'); this._fillR = $('g-right');
+    this._tanks = ['f-left', 'f-right', 'r-fuel', 'b-fuel'].map($);
+    this._fire = $('fire'); this._fireM = $('fire-m');
     this._resetHud();
   }
 
   _resetHud() {
     this._hudAt = performance.now(); this._textAt = 0;
-    this._arc = 0; this._arcShown = this._shield = this._near = this._deg = this._run = null;
+    this._arc = 0; this._arcShown = this._shield = this._near = this._deg = this._way = this._best = this._past = this._fuel = this._tank = this._heat = this._long = null;
+    this._mileAnim?.cancel();
+    this._fire.classList.remove('near', 'close');
     this._gauge.classList.remove('armed');
     this._fit.style.opacity = 0;
     for (const c of this._cells) c._d = undefined;
@@ -446,14 +544,15 @@ export class UI {
 
   // ---- result screen ----
 
-  // The run drawn on the arc: one tick per sector, with a mark for the distance to beat.
+  // The run drawn on the arc: one tick per sector, with a mark for the distance to beat. The way out lies at the far
+  // end, off the edge of the screen until a run gets close to it.
   _drawTrack() {
     const r = this.result, box = $('track');
     if (!r) return;
     const w = box.clientWidth, h = box.clientHeight, pad = parseFloat(getComputedStyle(box).getPropertyValue('--start')) || 0;
     // One mark is enough: the distance this run was up against.
-    const goal = r.challenge?.dist || (r.isBest ? 0 : r.best) || 0;
-    const max = Math.max(r.dist, goal, 1) * (goal > r.dist ? 1.2 : 1.35);
+    const goal = r.escaped ? 0 : Math.min(ESCAPE, r.challenge?.dist || (r.isBest ? 0 : r.best) || 0), dist = Math.min(r.dist, ESCAPE);
+    const max = Math.min(Math.max(dist, goal, 1) * (goal > dist ? 1.2 : 1.35), ESCAPE * 1.08);
 
     // A circle through the left end, level there and rising to the right, like the one in the wordmark.
     const rise = h - 34, R = (w * w + rise * rise) / (2 * rise), y0 = h - 10;
@@ -463,18 +562,22 @@ export class UI {
     const svg = $('track-svg'), [base, ticks, run, mark] = svg.children;
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     base.setAttribute('d', arc(0, w));
-    run.setAttribute('d', arc(0, Math.max(2, X(r.dist))));
+    run.setAttribute('d', arc(0, Math.max(2, X(dist))));
     let t = '';
-    for (let d = 2400, n = 0; d < max && n < 40; d += 2400, n++) t += tick(d, 0, 6);
+    for (let d = SECTOR_LEN; d < Math.min(max, ESCAPE); d += SECTOR_LEN) t += tick(d, 0, 6);
     ticks.setAttribute('d', t);
-    const labelled = goal > 0 && Math.floor(goal) !== Math.floor(r.dist);
-    mark.setAttribute('d', (labelled ? tick(goal, 9, 0) : '') + tick(r.dist, 7, 7));
+    const labelled = goal > 0 && Math.floor(goal) !== Math.floor(dist), gate = max > ESCAPE;
+    mark.setAttribute('d', (labelled ? tick(goal, 9, 0) : '') + tick(dist, 7, 7) + (gate && !r.escaped ? tick(ESCAPE, 12, 12) : ''));
 
-    const label = $('track-label');
+    // An arrow when the way out is further on, its name when it is in the picture.
+    const label = $('track-label'), end = $('track-end'), xe = gate ? X(ESCAPE) : w - 16;
+    end.classList.toggle('on-line', gate);
+    end.hidden = labelled && xe - X(goal) < 190;
+    end.style.transform = `translate(${xe.toFixed(1)}px, ${(Y(xe) - (gate ? 26 : 18)).toFixed(1)}px)`;
     label.hidden = !labelled;
     if (!labelled) return;
     const x = X(goal);
-    label.textContent = `${r.challenge ? 'To beat' : 'Best'} ${metres(goal)} m`;
+    label.textContent = r.challenge?.time ? '' : `${r.challenge ? 'To beat' : 'Best'} ${metres(goal)} m`;
     label.className = x > w - 110 ? 'end' : x < pad + 60 ? 'start' : '';
     label.style.transform = `translate(${x.toFixed(1)}px, ${(Y(x) - 20).toFixed(1)}px)`;
   }
@@ -484,14 +587,14 @@ export class UI {
     $('track-svg').children[3].style.opacity = k < 1 ? 0 : 1;
   }
 
-  // The number runs up along the arc once, quickly.
+  // The number runs up along the arc once, quickly: the metres, or the clock of an escape.
   _playResult() {
     this._fresh = false;
     this._drawTrack();
-    const dist = this.result.dist, t0 = performance.now(), ms = this.reducedMotion ? 0 : 900;
+    const r = this.result, t0 = performance.now(), ms = this.reducedMotion ? 0 : 900;
     const step = (now) => {
       const t = ms ? clamp01((now - t0) / ms) : 1, k = 1 - Math.pow(1 - t, 4);
-      setText($('o-dist'), metres(dist * k));
+      setText($('o-dist'), r.escaped ? clock(r.time * k) : metres(r.dist * k));
       this._setRun(k);
       if (t < 1) this._count = requestAnimationFrame(step);
     };
