@@ -63,9 +63,9 @@ export class World {
     let n = 0;
     for (const q of p.prims) { this.addPrim(e, q, r, k, n); if (++n % 16 === 0) yield; }
     // A wall across the lane: beams and pilasters out of the ship's reach, at the same heights in every lane, so that a bulkhead is one thing.
-    const walls = new Set(p.gates.filter((g) => g.kind !== 'gap').map((g) => g.s)), x = p.lane * LANE, L = LOOK[p.prims.find((q) => q.gate)?.look] || LOOK.panel;
-    for (const s of walls) {
-      const front = Math.min(...p.prims.filter((q) => q.gate && Math.abs(q.s - s) < q.hs + 1).map((q) => q.s - q.hs)), o = { uv: 24, tint: L.tint.map((c) => c * 0.8), glow: 0.4, bevel: 0.4 };
+    const walls = new Set(p.gates.filter((g) => g.kind !== 'gap').map((g) => frontOf(p, g.s))), x = p.lane * LANE, L = LOOK[p.prims.find((q) => q.gate)?.look] || LOOK.panel;
+    for (const front of walls) {
+      const o = { uv: 24, tint: L.tint.map((c) => c * 0.8), glow: 0.4, bevel: 0.4 };
       const put = (u, y, hx, hy, hz, layer, more) => this.put(e, 'box', { x: x + u, y, z: this.z(front - hz + 0.2), hx, hy, hz, layer, seed: 1 + r.next(), ...o, ...more });
       for (const m of [-1, 1]) {
         put(0, m * 26, LANE / 2, 2, 1.5, LAYER.rib); put(0, m * 31, LANE / 2, 1.2, 0.9, LAYER.hazard); put(0, m * 61, LANE / 2, 2.6, 1.9, LAYER.rib);
@@ -142,7 +142,7 @@ export class World {
   addGate(own, g, p, k) {
     const c = Math.cos(g.rot), s = Math.sin(g.rot), bars = [], worth = g.worth ?? (g.kind === 'window' ? 0 : 1), { w, gain, layer, tint = ACCENTS[k] } = GATES[worth];
     const wall = p.prims.filter((q) => q.gate && Math.abs(q.s - g.s) < q.hs + 1), rest = p.gates.filter((o) => o !== g && Math.abs(o.s - g.s) < 3);
-    let front = g.s - 1; for (const q of wall) front = Math.min(front, q.s - q.hs);
+    const front = frontOf(p, g.s);
     const bar = (u, v, hu, hv, f = 1) => { const i = this.light(own, g.x + u * c - v * s, g.y + u * s + v * c, front - 0.12, hu, hv, 0.14, tint, gain * f, g.rot, layer); if (i >= 0) bars.push({ i, gain: gain * f }); };
     const L = g.halfLen, H = g.halfGap;
     if (g.kind === 'gap') for (const m of [-1, 1]) bar(0, m * (H + w), Math.min(L, 22), w * 0.8, 0.6);      // one of a row: just its two edges
@@ -203,7 +203,7 @@ export class World {
   // Put up what is planned, the nearest first, a little every frame. The haze stands in front of whatever is not there
   // yet: a new run opens up within half a second, and nothing ever pops into view.
   build(dt, S, full) {
-    const { jobs } = this, open = this.far >= full * 0.98, most = open ? PER_FRAME : IN_HASTE, t0 = open ? 0 : performance.now();
+    const { jobs } = this, open = this.far >= full * 0.98, most = open ? PER_FRAME * Math.min(3, Math.max(1, dt * 60)) : IN_HASTE, t0 = open ? 0 : performance.now();
     while (jobs.length && this.work < most) {
       let j = 0; for (let i = 1; i < jobs.length; i++) if (jobs[i].e.s0 < jobs[j].e.s0) j = i;
       if (jobs[j].e.gone || jobs[j].it.next().done) { jobs[j] = jobs[jobs.length - 1]; jobs.pop(); }
@@ -232,7 +232,7 @@ export class World {
   }
 
   // The Arc coming apart: the alarm's pulse, and explosions far off that come more and more often.
-  // Where and when follows from the seed and the distance alone.
+  // When, follows from the seed and the distance alone.
   alarm(dt, sim) {
     const { ship } = sim, S = ship.s, t = U.uTime.value, far = Math.min(1, Math.max(0, S / ESCAPE)), b = U.uBurst.value;
     U.uAlarm.value = Math.pow(0.5 + 0.5 * Math.sin(t * (4.4 + 1.6 * (sim.danger > 0 ? 1 : 0))), 2) * (0.62 + 0.38 * Math.max(far, sim.danger || 0));
@@ -319,5 +319,6 @@ function makeSign(label, dist, col) {
     fragment: 'uniform sampler2D uTex; uniform vec3 uCol; in vec2 vUv; in vec3 vP; void main(){ outColor = vec4(uCol*texture(uTex, vUv).a*3.4*(1.-arcFogAmt(vP)*.8), 0.); }' }));
   m.frustumCulled = false; m.renderOrder = 6; return m;
 }
+const frontOf = (p, s) => p.prims.reduce((f, q) => (q.gate && Math.abs(q.s - s) < q.hs + 1 ? Math.min(f, q.s - q.hs) : f), s - 1);      // the near face of the wall at s
 const at0 = (S) => sectorInfo(Math.min(LAST, Math.floor(S / SECTOR_LEN))).index;
 const smooth = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };

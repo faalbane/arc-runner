@@ -286,8 +286,9 @@ const LISTS = {                          // most triangles first; the second set
   arch0: [() => arch(40), () => arch(24)], arch1: [() => arch(16), () => arch(12)], arch2: [() => arch(8), () => arch(6)],
   truss: [truss, () => truss(4)],
 };
-// A shape's lists from near to far. fine and fair: metres at which each gives way to the next, for a screen where one metre at `k` metres is one pixel.
-const SHARP = 1.3;                       // an edge is cut as long as it is this many pixels wide, the other way round
+// A shape's lists from near to far. fine and fair: how many metres away the first two are still drawn, on a screen
+// where one metre seen from `k` metres away is one pixel.
+const SHARP = 1.3;                       // edges are cut until the cut is thinner than 1/SHARP pixels
 const FORMS = {
   box: { lists: ['box', 'plain', 'plain'], fine: (o, k) => k * SHARP * Math.min(o.bevel ?? 0.12, 0.45 * Math.min(o.hx, o.hy, o.hz)) },
   plain: { lists: ['plain', 'plain', 'plain'] },

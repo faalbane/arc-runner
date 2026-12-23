@@ -49,7 +49,7 @@ class Kit {
     const { r } = this, v = t === undefined ? r.range(0.7, 1.1) : typeof t === 'number' ? t : r.range(t[0], t[1]);
     return this.w.put(this.own, pool, { x, y, z: this.w.z(s), hx, hy, hz, layer, uv, tint: [v, v, v], seed: r.next(), ...o });
   }
-  box(...a) { return this.put(this.high ? 'box' : 'plain', ...a); }        // phones do without the chamfer
+  box(...a) { return this.put('box', ...a); }     // with cut edges
   plain(...a) { return this.put('plain', ...a); }
   // round bars: upright, along x, along s. h: half length, a and b: radii
   post(x, y, s, a, h, layer, uv, o) { return this.put(a < 1.2 ? 'rod' : 'cyl', x, y, s, a, h, a, layer, uv, o); }
@@ -106,7 +106,7 @@ function lintel(b, { w = 7, h = 4, layer = Y.greeble, uv = 30, cap = Y.rib, gain
 }
 
 // A side wall: decks and bays cut to different depths, never nearer than WALL_X. Here and there a bay runs deep
-// into the ship, with light at the end of it. mix: layers by weight, near: what stands at flying height.
+// into the ship, with light at the end of it. mix: layers by weight.
 function* wall(b, { y0, y1, deck = [20, 34], bays = [24, 32, 42.7, 64], depth = 34, mix, uvs = [64, 96], glow = 2.4, t = [0.65, 1.1], open = 0.1, ledge = 0.5, greeble = 0.8, lamp = b.L }) {
   const { r, s0, m } = b; let y = y0, count = 0;
   while (y < y1 - 6) {
@@ -590,7 +590,7 @@ function* torn(b) {
 // between them an opening from wall to wall that rises to a low arch over every bay.
 const SPAN = 820, WIDE = Math.asin(HALF / SPAN), RISE = 20, rise = (u) => Math.sqrt(SPAN * SPAN - u * u) - SPAN + RISE;
 function* gateway(b, n) {
-  const { r, x: X, slot, lanes } = b, s = n * SECTOR_LEN, k = sectorInfo(Math.min(n, LAST)).index, col = ACCENTS[k], lamp = LAMPS[k], out = n > LAST;
+  const { r, x: X, slot } = b, s = n * SECTOR_LEN, k = sectorInfo(Math.min(n, LAST)).index, col = ACCENTS[k], lamp = LAMPS[k], out = n > LAST;
   b.L = lamp; b.k = k;
   const at = Math.min(s, END - 27) + Math.abs(b.m) * 0.2 * (slot.kind === 'bay');      // the last one stands on this side of the way out. Neighbours overlap a little
   // One arch from pier to pier, y above the middle at its feet; and a line of light along such an arch
