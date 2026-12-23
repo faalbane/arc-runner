@@ -327,7 +327,7 @@ export class Fx {
 
   reset() {
     this.clock = 0;                             // keeps particle times small and exact
-    this.sparkPool.clear(); this.ringPool.clear();
+    this.sparkPool.clear(); this.ringPool.clear(); this.lit = -9;
     this.u.uShard.value = this.u.uBall.value = -1; this.u.uFlood.value = 0;
     this.boom = this.flood = -1; this.owed = 0;
     SHARED.uBoom.value.w = 0;
@@ -445,6 +445,8 @@ export class Fx {
 
   // Boost lights: a ring of air jumps off the ship and passes over the camera.
   #ignite(s) {
+    if (this.clock - this.lit < 0.9 && this.clock >= this.lit) return;         // tapping the button must not fill the view with rings
+    this.lit = this.clock;
     const o = { angle: s.roll, vz: 26 };
     this.pulse(0, 0, 1.4, 0.50, 0.7, 8.5, 0, 2.4, 1.9, 1.5, 0.05, o);
     this.pulse(0, 0, 1.8, 0.62, 0.4, 13, 0, 0.8, 0.62, 0.55, 0.14, { ...o, vz: 17, delay: 0.05 });

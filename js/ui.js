@@ -244,6 +244,11 @@ export class UI {
 
   toast(kind, text) {
     const t = TOASTS[kind] || TOASTS.thread, lane = this._lanes[t.lane];
+    // The top line and a milestone share one place. Bad news goes first, anything else waits its turn.
+    if (t.lane === 0 && this._mileAnim?.playState === 'running') {
+      if (kind === 'break') this._mileAnim.cancel();
+      else { this._mileAnim.finished.then(() => { if (this.screen === 'play') this.toast(kind, text); }, () => {}); return; }
+    }
     lane.anim?.cancel();
     if (t.lane && !this._hint) $('hint').classList.add('cut');          // the answer replaces the question
     const el = lane.el;
@@ -297,7 +302,7 @@ export class UI {
     setText($('mile-a'), a); setText($('mile-b'), b);
     $('live').textContent = `${a}. ${b}`;
     const k = this.reducedMotion ? 0 : 1;
-    this._mileAnim?.cancel();
+    this._mileAnim?.cancel(); this._lanes[0].anim?.cancel();
     this._mileAnim = $('mile').animate([
       { opacity: 0, transform: `translateX(-50%) scale(${1 + 0.14 * k})`, letterSpacing: `${0.12 * k}em`, offset: 0, easing: 'cubic-bezier(.1,.8,.2,1)' },
       { opacity: 1, transform: 'translateX(-50%) scale(1)', letterSpacing: '0em', offset: 0.16 },

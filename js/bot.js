@@ -29,6 +29,7 @@ export function botInput(sim, out = makeInput()) {
   out.rollHold = 0; out.ax = out.ay = 0;
   // Boost to get away from the fire, and also for the joy of it whenever the tank is full.
   const near = sim.lead < 0.8 * BLAST.most;
-  out.boost = sim.boosting ? sim.fuel > 0.04 && (sim.immortal || sim.lead < 0.98 * BLAST.most) : sim.fuel > (near ? 0.3 : 0.97);
+  // Once lit it burns for a while: half the tank when there is no danger, all of it when there is.
+  out.boost = sim.boosting ? sim.fuel > (near || sim.immortal ? 0.04 : 0.5) : sim.fuel > (near ? 0.3 : 0.97);
   return out;
 }
