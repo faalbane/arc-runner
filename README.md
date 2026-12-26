@@ -59,3 +59,59 @@ Made by [faalbane](https://github.com/faalbane) with Claude. If you like it, [bu
 Uses [three.js](https://threejs.org) (MIT) and the fonts Saira and Michroma (SIL Open Font License).
 The radio voice was generated with [Kokoro-82M](https://github.com/hexgrad/kokoro) (Apache License 2.0), stock voice af_heart, through
 [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) (MIT), and then processed. It is a synthetic voice, not a recording of a person.
+
+---
+
+## Agent Onboarding & Contributor Reference
+
+> **Agent Quick Start:** Read this `README.md` before editing code. See `AGENTS.md` and `CLAUDE.md` for universal contributor norms.
+
+### Overview & Live Status
+- **Repository:** `faalbane/arc-runner` (Public, default branch `main`)
+- **Primary Stack:** Node.js / JavaScript / TypeScript
+- **Live URLs / Domains:** Use only endpoints explicitly documented in this repository or its workflows (none fabricated).
+
+### Repository Map
+| Path | Role |
+|---|---|
+| `.nojekyll` | Repository directory or file |
+| `README.md` | Primary repository overview and agent onboarding |
+| `SPEC.md` | Documentation file |
+| `apple-touch-icon.png` | Repository directory or file |
+| `arc-pilot.jpg` | Repository directory or file |
+| `css` | Repository directory or file |
+| `favicon.svg` | Repository directory or file |
+| `fonts` | Repository directory or file |
+| `index.html` | Repository directory or file |
+| `js` | Repository directory or file |
+| `package.json` | Node.js manifest, dependencies, and scripts |
+| `stats.html` | Repository directory or file |
+| `test` | Automated test suite |
+| `tools` | Developer and lab tooling |
+| `vendor` | Repository directory or file |
+| `voice` | Repository directory or file |
+
+### Local Setup & Verification
+```bash
+npm ci
+npm run test  # node --test test/*.test.mjs
+```
+
+### Environment & Secrets (Names Only)
+Never commit, print, echo, or paste real secret values.
+
+**GitHub Actions Secret Names:**
+- None currently configured in GitHub Actions secrets (`gh secret list` returned none).
+
+**Detected Environment Variable Names:**
+- None detected in top-level manifests or `.env.example`.
+
+### CI/CD, Deployment & Rollback
+- `counter.yml` (Play counter): triggers on workflow_dispatch, schedule.
+- **Rollback:** Never force-push `main`. Roll back by reverting the offending commit on `main` (`git revert --no-edit <sha> && git push origin main`).
+
+### Persistent State Guardrails & Contributor Rules
+- Never commit `.env` files, API keys, credentials, or production user data.
+- Keep persistent state outside deploy/build output directories when deploying to hosts or VMs.
+- Run local verification checks before pushing, and update this `README.md` whenever architecture, commands, workflows, or env/secret names change.
+- Keep documentation and user-facing text free of em dashes and en dashes.
